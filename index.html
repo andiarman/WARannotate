@@ -8,73 +8,81 @@
   <link data-trunk rel="copy-dir" href="skp" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.min.mjs" type="module"></script>
   <style>
+    /* ProCraft Studio Theme (adapted from bearcraft-studios/procraft look.rs, MIT/Apache-2.0) */
     :root {
-      --bg: #020617; --card: #0f172a; --border: #1e293b; --text: #f1f5f9;
-      --muted: #94a3b8; --accent: #4f46e5; --accent-h: #6366f1;
-      --amber: #f59e0b; --green: #10b981; --red: #f43f5e;
+      --bg: #0e0e0e; --card: #141414; --bar: rgba(28, 28, 28, 0.90);
+      --border: #2c2c2e; --text: #ffffff; --bar-text: #aaaaaa; --glyph: #c7c7c7;
+      --muted: #969696; --accent: #0076fd; --accent-h: #0a84ff;
+      --disc: #141414; --amber: #f59e0b; --green: #30d158; --red: #ff453a;
+    }
+    body.light {
+      --bg: #f2f2f7; --card: #ffffff; --bar: rgba(230, 230, 230, 0.85);
+      --border: #d1d1d6; --text: #222222; --bar-text: #3b3b3b; --glyph: #373737;
+      --muted: #646464; --accent: #0076fd; --accent-h: #007aff;
+      --disc: #ededed;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { background: var(--bg); color: var(--text); font-family: Inter, system-ui, sans-serif; min-height: 100vh; }
+    body { background: var(--bg); color: var(--text); font-family: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; min-height: 100vh; }
     .hidden { display: none !important; }
     button, select, input, textarea { font: inherit; color: inherit; }
-    .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border-radius: 9px; border: 1px solid var(--border); background: #1e293b; font-size: 12px; font-weight: 600; cursor: pointer; transition: .15s; text-decoration: none; }
-    .btn:hover { background: #334155; }
+    .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--disc); color: var(--glyph); font-size: 12px; font-weight: 600; cursor: pointer; transition: .15s; text-decoration: none; }
+    .btn:hover { filter: brightness(1.15); }
     .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     .btn-primary:hover { background: var(--accent-h); }
-    .btn-danger:hover { background: rgba(244,63,94,.2); color: #fda4af; border-color: rgba(244,63,94,.4); }
-    header { background: rgba(15,23,42,.85); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); padding: 12px 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; position: sticky; top: 0; z-index: 30; }
-    .container { max-width: 1100px; margin: 0 auto; padding: 24px; }
-    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 20px; }
-    .stat-card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
-    .stat-label { font-size: 12px; color: var(--muted); }
+    .btn-danger:hover { background: rgba(255,69,58,.18); color: #ff6961; border-color: rgba(255,69,58,.4); }
+    header { background: var(--bar); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid var(--border); min-height: 48px; padding: 8px 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; position: sticky; top: 0; z-index: 30; }
+    .container { max-width: 1060px; margin: 0 auto; padding: 24px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .stat-card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+    .stat-label { font-size: 12px; color: var(--bar-text); }
     .stat-val { font-size: 26px; font-weight: 700; margin-top: 4px; }
     .controls { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
-    .tabs { display: flex; gap: 4px; background: var(--card); border: 1px solid var(--border); padding: 4px; border-radius: 10px; }
-    .tab { padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 500; border: none; background: transparent; color: var(--muted); cursor: pointer; }
+    .tabs { display: flex; gap: 4px; background: var(--card); border: 1px solid var(--border); padding: 4px; border-radius: 999px; }
+    .tab { padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 600; border: none; background: transparent; color: var(--bar-text); cursor: pointer; }
     .tab.active { background: var(--accent); color: #fff; }
-    .search { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 7px 12px; font-size: 12px; width: 230px; outline: none; }
+    .search { background: var(--card); border: 1px solid var(--border); border-radius: 999px; padding: 7px 14px; font-size: 12px; width: 230px; outline: none; }
     .search:focus { border-color: var(--accent); }
-    .list { background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+    .list { background: var(--card); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
     .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
     .row:last-child { border-bottom: none; }
-    .row:hover { background: rgba(30,41,59,.4); }
-    .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-    .badge-new { background: rgba(245,158,11,.15); color: #fcd34d; border: 1px solid rgba(245,158,11,.3); }
-    .badge-done { background: rgba(16,185,129,.15); color: #6ee7b7; border: 1px solid rgba(16,185,129,.3); }
-    .banner { padding: 12px 16px; border-radius: 12px; font-size: 12px; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-    .banner-warn { background: rgba(245,158,11,.1); border: 1px solid rgba(245,158,11,.3); color: #fde68a; }
-    .banner-err { background: rgba(244,63,94,.12); border: 1px solid rgba(244,63,94,.35); color: #fecdd3; }
+    .row:hover { background: rgba(128,128,128,.08); }
+    .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .badge-new { background: rgba(245,158,11,.15); color: #fbbf24; border: 1px solid rgba(245,158,11,.3); }
+    .badge-done { background: rgba(48,209,88,.15); color: #30d158; border: 1px solid rgba(48,209,88,.3); }
+    .banner { padding: 12px 16px; border-radius: 14px; font-size: 12px; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .banner-warn { background: rgba(245,158,11,.1); border: 1px solid rgba(245,158,11,.3); color: #fbbf24; }
+    .banner-err { background: rgba(255,69,58,.12); border: 1px solid rgba(255,69,58,.35); color: #ff6961; }
 
     #annotatorView { display: flex; flex-direction: column; height: 100vh; }
-    .toolbar { background: rgba(15,23,42,.92); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); padding: 8px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-    .tool-group { display: flex; align-items: center; gap: 5px; }
-    .tool-btn { min-height: 34px; padding: 6px 11px; border-radius: 10px; border: none; background: transparent; color: #cbd5e1; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: .12s; }
-    .tool-btn:hover { background: #1e293b; color: #fff; }
-    .tool-btn.active { background: var(--accent); color: #fff; box-shadow: 0 2px 10px rgba(79,70,229,.35); }
-    .color-dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; transition: transform .12s; }
-    .color-dot.active { border-color: #fff; transform: scale(1.2); }
+    .toolbar { background: var(--bar); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid var(--border); min-height: 44px; padding: 6px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .tool-group { display: flex; align-items: center; gap: 4px; }
+    .tool-btn { min-height: 36px; padding: 6px 12px; border-radius: 999px; border: none; background: transparent; color: var(--glyph); font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: .12s; }
+    .tool-btn:hover { background: rgba(128,128,128,.16); color: var(--text); }
+    .tool-btn.active { background: var(--accent); color: #fff; }
+    .color-dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(150,150,150,.55); cursor: pointer; transition: transform .12s; }
+    .color-dot.active { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); transform: scale(1.15); }
     .workspace { position: relative; display: flex; flex: 1; min-height: 0; }
-    .pages-area { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 20px; background: #020617; }
-    .page-wrap { position: relative; margin: 0 auto 20px; background: #fff; box-shadow: 0 20px 45px rgba(0,0,0,.6); border-radius: 2px; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    .pages-area { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 20px; background: var(--bg); }
+    .page-wrap { position: relative; margin: 0 auto 20px; background: #fff; box-shadow: 0 18px 45px rgba(0,0,0,.55); border-radius: 3px; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
     .page-wrap svg { position: absolute; inset: 0; z-index: 10; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-    .sidebar { width: 300px; background: rgba(15,23,42,.95); backdrop-filter: blur(14px); border-left: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; z-index: 40; }
+    .sidebar { width: 300px; background: var(--bar); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border-left: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; z-index: 40; }
     .sidebar.collapsed { display: none; }
     @media (max-width: 1024px) {
-      .sidebar { position: fixed; right: 0; top: 98px; bottom: 0; width: 300px; max-width: 85vw; box-shadow: -12px 0 36px rgba(0,0,0,.65); }
+      .sidebar { position: fixed; right: 0; top: 96px; bottom: 0; width: 300px; max-width: 85vw; box-shadow: -12px 0 36px rgba(0,0,0,.6); }
     }
-    /* ProCraft-inspired left-edge floating thumb dock for iPad/tablet */
-    .procraft-dock { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); z-index: 35; background: rgba(15,23,42,.82); backdrop-filter: blur(14px); border: 1px solid rgba(148,163,184,.22); border-radius: 16px; padding: 10px 7px; display: flex; flex-direction: column; align-items: center; gap: 10px; box-shadow: 0 12px 30px rgba(0,0,0,.45); }
-    .procraft-dock input[type="range"] { writing-mode: vertical-lr; direction: rtl; height: 92px; width: 22px; accent-color: #6366f1; cursor: pointer; }
-    .procraft-dock button { width: 34px; height: 34px; border-radius: 10px; border: 1px solid rgba(148,163,184,.2); background: rgba(30,41,59,.85); color: #e2e8f0; font-size: 14px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; }
-    .procraft-dock button:active { transform: scale(.92); background: var(--accent); }
-    .sidebar-head { padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+    /* ProCraft Left-Edge Floating Action Dock (BAR + ACTION_DISC + ACCENT) */
+    .procraft-dock { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); z-index: 35; background: var(--bar); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid var(--border); border-radius: 22px; padding: 10px 6px; display: flex; flex-direction: column; align-items: center; gap: 10px; box-shadow: 0 10px 28px rgba(0,0,0,.4); }
+    .procraft-dock input[type="range"] { writing-mode: vertical-lr; direction: rtl; height: 96px; width: 22px; accent-color: var(--accent); cursor: pointer; }
+    .procraft-dock button { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border); background: var(--disc); color: var(--glyph); font-size: 14px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+    .procraft-dock button:active { transform: scale(.92); background: var(--accent); color: #fff; }
+    .sidebar-head { padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 700; color: var(--bar-text); text-transform: uppercase; }
     .sidebar-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-    .ann-card { background: rgba(30,41,59,.55); border: 1px solid var(--border); border-radius: 10px; padding: 10px; cursor: pointer; font-size: 12px; }
-    .ann-card.selected { border-color: var(--accent-h); background: rgba(79,70,229,.18); }
-    .editor-box { padding: 12px; border-bottom: 1px solid var(--border); background: rgba(79,70,229,.1); display: flex; flex-direction: column; gap: 8px; }
-    .editor-box textarea { width: 100%; background: #020617; border: 1px solid #334155; border-radius: 8px; padding: 8px; font-size: 12px; outline: none; resize: vertical; }
-    .inline-text-box { position: absolute; z-index: 30; background: #0f172a; border: 1px solid var(--accent-h); border-radius: 8px; padding: 8px; box-shadow: 0 10px 25px rgba(0,0,0,.5); min-width: 210px; }
-    .inline-text-box textarea { width: 100%; background: #1e293b; border: 1px solid #334155; border-radius: 6px; padding: 6px; font-size: 12px; outline: none; }
+    .ann-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px; cursor: pointer; font-size: 12px; }
+    .ann-card.selected { border-color: var(--accent); background: rgba(0,118,253,.12); }
+    .editor-box { padding: 12px; border-bottom: 1px solid var(--border); background: rgba(0,118,253,.08); display: flex; flex-direction: column; gap: 8px; }
+    .editor-box textarea { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px; font-size: 12px; outline: none; resize: vertical; }
+    .inline-text-box { position: absolute; z-index: 30; background: var(--card); border: 1px solid var(--accent); border-radius: 12px; padding: 8px; box-shadow: 0 10px 25px rgba(0,0,0,.5); min-width: 210px; }
+    .inline-text-box textarea { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px; font-size: 12px; outline: none; }
   </style>
 </head>
 <body>
@@ -82,15 +90,16 @@
   <div id="dashboardView">
     <header>
       <div style="display:flex;align-items:center;gap:12px;">
-        <div style="width:36px;height:36px;border-radius:10px;background:#4f46e5;display:flex;align-items:center;justify-content:center;font-weight:800;">W</div>
+        <div style="width:34px;height:34px;border-radius:10px;background:#0076fd;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;">W</div>
         <div>
-          <div style="font-size:15px;font-weight:700;">WARannotate <span style="font-size:11px;color:#818cf8;font-weight:600;">Rust WASM</span></div>
-          <a href="https://github.com/andiarman/WARannotate" target="_blank" style="font-size:12px;color:#94a3b8;text-decoration:none;">andiarman/WARannotate/pdfs</a>
+          <div style="font-size:15px;font-weight:700;">WARannotate <span style="font-size:11px;color:#0076fd;font-weight:600;">ProCraft UI</span></div>
+          <a href="https://github.com/andiarman/WARannotate" target="_blank" style="font-size:12px;color:var(--bar-text);text-decoration:none;">andiarman/WARannotate/pdfs</a>
         </div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;">
         <input id="fileInput" type="file" accept=".pdf,.glb,.gltf,.obj,.stl,.dae,.skp,application/pdf" multiple class="hidden" />
         <button class="btn btn-primary" onclick="document.getElementById('fileInput').click()">+ Upload PDF / 3D</button>
+        <button class="btn" onclick="toggleTheme()" id="themeBtn" title="Ganti tema Gelap / Terang ala ProCraft">Tema</button>
         <button class="btn" onclick="loadDocs()">Refresh</button>
       </div>
     </header>
@@ -811,6 +820,15 @@
     attachMultiFingerUndo(document.getElementById('pagesArea'), () => undo(), () => redo());
     attachMultiFingerUndo(document.getElementById('canvas3dWrap'), () => undo3d(), null);
 
+    window.toggleTheme = () => {
+      document.body.classList.toggle('light');
+      const isLight = document.body.classList.contains('light');
+      localStorage.setItem('warannotate_theme', isLight ? 'light' : 'dark');
+    };
+    if (localStorage.getItem('warannotate_theme') === 'light') {
+      document.body.classList.add('light');
+    }
+
     loadDocs();
     };
 
@@ -1516,6 +1534,15 @@
     }
     attachMultiFingerUndo(document.getElementById('pagesArea'), () => undo(), () => redo());
     attachMultiFingerUndo(document.getElementById('canvas3dWrap'), () => undo3d(), null);
+
+    window.toggleTheme = () => {
+      document.body.classList.toggle('light');
+      const isLight = document.body.classList.contains('light');
+      localStorage.setItem('warannotate_theme', isLight ? 'light' : 'dark');
+    };
+    if (localStorage.getItem('warannotate_theme') === 'light') {
+      document.body.classList.add('light');
+    }
 
     loadDocs();
     }
@@ -1759,6 +1786,15 @@
     attachMultiFingerUndo(document.getElementById('pagesArea'), () => undo(), () => redo());
     attachMultiFingerUndo(document.getElementById('canvas3dWrap'), () => undo3d(), null);
 
+    window.toggleTheme = () => {
+      document.body.classList.toggle('light');
+      const isLight = document.body.classList.contains('light');
+      localStorage.setItem('warannotate_theme', isLight ? 'light' : 'dark');
+    };
+    if (localStorage.getItem('warannotate_theme') === 'light') {
+      document.body.classList.add('light');
+    }
+
     loadDocs();
     };
 
@@ -2464,6 +2500,15 @@
     }
     attachMultiFingerUndo(document.getElementById('pagesArea'), () => undo(), () => redo());
     attachMultiFingerUndo(document.getElementById('canvas3dWrap'), () => undo3d(), null);
+
+    window.toggleTheme = () => {
+      document.body.classList.toggle('light');
+      const isLight = document.body.classList.contains('light');
+      localStorage.setItem('warannotate_theme', isLight ? 'light' : 'dark');
+    };
+    if (localStorage.getItem('warannotate_theme') === 'light') {
+      document.body.classList.add('light');
+    }
 
     loadDocs();
     };
@@ -3365,6 +3410,15 @@
     attachMultiFingerUndo(document.getElementById('pagesArea'), () => undo(), () => redo());
     attachMultiFingerUndo(document.getElementById('canvas3dWrap'), () => undo3d(), null);
 
+    window.toggleTheme = () => {
+      document.body.classList.toggle('light');
+      const isLight = document.body.classList.contains('light');
+      localStorage.setItem('warannotate_theme', isLight ? 'light' : 'dark');
+    };
+    if (localStorage.getItem('warannotate_theme') === 'light') {
+      document.body.classList.add('light');
+    }
+
     loadDocs();
     };
 
@@ -4070,6 +4124,15 @@
     }
     attachMultiFingerUndo(document.getElementById('pagesArea'), () => undo(), () => redo());
     attachMultiFingerUndo(document.getElementById('canvas3dWrap'), () => undo3d(), null);
+
+    window.toggleTheme = () => {
+      document.body.classList.toggle('light');
+      const isLight = document.body.classList.contains('light');
+      localStorage.setItem('warannotate_theme', isLight ? 'light' : 'dark');
+    };
+    if (localStorage.getItem('warannotate_theme') === 'light') {
+      document.body.classList.add('light');
+    }
 
     loadDocs();
   </script>

@@ -83,9 +83,25 @@
     .page-wrap { position: relative; margin: 0 auto 20px; background: #fff; box-shadow: 0 18px 45px rgba(0,0,0,.55); border-radius: 3px; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
     .page-wrap svg { position: absolute; inset: 0; z-index: 10; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
     .sidebar { width: 300px; background: var(--bar); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border-left: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; z-index: 40; }
-    .sidebar.collapsed { display: none; }
+    .sidebar.collapsed, .thumb-sidebar.collapsed { display: none; }
+    .thumb-sidebar { width: 248px; background: var(--bar); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border-right: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; z-index: 40; }
+    .thumb-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 700; color: var(--text); }
+    .thumb-close { background: transparent; border: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+    .thumb-close:hover { background: rgba(128,128,128,.18); color: var(--text); }
+    .thumb-slider-row { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); color: var(--muted); }
+    .thumb-slider-row input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+    .thumb-grid { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--thumb-min, 170px), 1fr)); gap: 10px; align-content: start; }
+    .thumb-card { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 6px; border-radius: 8px; border: 2px solid transparent; background: rgba(128,128,128,.06); cursor: pointer; transition: .12s; }
+    .thumb-card:hover { background: rgba(128,128,128,.14); }
+    .thumb-card.active { border-color: var(--accent); background: rgba(0,118,253,.14); }
+    .thumb-canvas-wrap { width: 100%; background: #fff; border-radius: 3px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; min-height: 76px; }
+    .thumb-canvas-wrap canvas { width: 100%; height: auto; display: block; }
+    .thumb-label { font-size: 11px; color: var(--glyph); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .thumb-sidebar:not(.collapsed) ~ .procraft-dock { left: 260px; }
     @media (max-width: 1024px) {
       .sidebar { position: fixed; right: 0; top: 96px; bottom: 0; width: 300px; max-width: 85vw; box-shadow: -12px 0 36px rgba(0,0,0,.6); }
+      .thumb-sidebar { position: fixed; left: 0; top: 96px; bottom: 0; width: 248px; max-width: 80vw; box-shadow: 12px 0 36px rgba(0,0,0,.6); }
+      .thumb-sidebar:not(.collapsed) ~ .procraft-dock { left: 12px; }
     }
     /* ProCraft Left-Edge Floating Action Dock (BAR + ACTION_DISC + ACCENT) */
     .procraft-dock { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); z-index: 35; background: var(--bar); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid var(--border); border-radius: 22px; padding: 10px 6px; display: flex; flex-direction: column; align-items: center; gap: 10px; box-shadow: 0 10px 28px rgba(0,0,0,.4); }
@@ -159,6 +175,7 @@
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <button id="autosaveBtn" class="btn" onclick="toggleAutosave()" title="Aktifkan/nonaktifkan simpan otomatis ke GitHub" style="border-color:rgba(16,185,129,.4);color:#6ee7b7;">Autosave: ON</button>
         <span id="saveMsg" style="font-size:12px;color:#6ee7b7;"></span>
+        <button id="thumbToggleBtn" class="btn" onclick="toggleThumbSidebar()" title="Buka/tutup panel thumbnail halaman di kiri">Halaman</button>
         <button class="btn" onclick="toggleSidebar('pdf')" title="Buka/tutup panel anotasi (layar penuh untuk iPad/tablet)">Panel</button>
         <button class="btn" onclick="exportPdf()">Export PDF</button>
         <button class="btn btn-primary" onclick="saveAnnotations(true)">Simpan ke GitHub</button>
@@ -277,6 +294,18 @@
     </div>
 
     <div class="workspace">
+      <aside id="thumbSidebar" class="thumb-sidebar collapsed">
+        <div class="thumb-head">
+          <span>Page thumbnails</span>
+          <button class="thumb-close" onclick="toggleThumbSidebar()" title="Tutup thumbnail">&times;</button>
+        </div>
+        <div class="thumb-slider-row">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+          <input id="thumbSizeSlider" type="range" min="85" max="200" step="5" value="170" oninput="setThumbSize(this.value)" title="Ukuran thumbnail" />
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="4" height="4"/><rect x="10" y="3" width="4" height="4"/><rect x="17" y="3" width="4" height="4"/><rect x="3" y="10" width="4" height="4"/><rect x="10" y="10" width="4" height="4"/><rect x="17" y="10" width="4" height="4"/><rect x="3" y="17" width="4" height="4"/><rect x="10" y="17" width="4" height="4"/><rect x="17" y="17" width="4" height="4"/></svg>
+        </div>
+        <div id="thumbGrid" class="thumb-grid"></div>
+      </aside>
       <div class="procraft-dock" title="ProCraft Tablet Dock: Ukuran & Undo/Redo Cepat">
         <span style="font-size:10px;color:#94a3b8;font-weight:700;">SIZE</span>
         <input id="pdfSizeSlider" type="range" min="1" max="10" step="0.5" value="2.5" oninput="syncPdfStroke(this.value)" />
@@ -729,11 +758,74 @@
       pdfDoc = await pdfjsLib.getDocument({ data: new Uint8Array(activeRawBytes) }).promise;
       currentPage = 1;
       viewMode = 'single';
+      buildThumbnails();
       updatePaginationUI();
       await renderPages();
       renderSidebar();
       renderHistory();
       loadCommitHistory();
+    }
+
+    let thumbObserver = null;
+    window.toggleThumbSidebar = () => {
+      const el = document.getElementById('thumbSidebar');
+      if (!el) return;
+      el.classList.toggle('collapsed');
+      const btn = document.getElementById('thumbToggleBtn');
+      if (btn) btn.classList.toggle('btn-primary', !el.classList.contains('collapsed'));
+      if (!el.classList.contains('collapsed')) updateThumbActive();
+    };
+
+    window.setThumbSize = (val) => {
+      const grid = document.getElementById('thumbGrid');
+      if (grid) grid.style.setProperty('--thumb-min', `${val}px`);
+    };
+
+    function buildThumbnails() {
+      const grid = document.getElementById('thumbGrid');
+      if (!grid || !pdfDoc) return;
+      if (thumbObserver) { thumbObserver.disconnect(); thumbObserver = null; }
+      grid.innerHTML = '';
+      thumbObserver = new IntersectionObserver((entries) => {
+        entries.forEach(async (entry) => {
+          if (!entry.isIntersecting) return;
+          const card = entry.target;
+          if (card.dataset.rendered === '1') return;
+          card.dataset.rendered = '1';
+          thumbObserver.unobserve(card);
+          const p = Number(card.dataset.page);
+          try {
+            const page = await pdfDoc.getPage(p);
+            const vp = page.getViewport({ scale: 0.28 });
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.floor(vp.width));
+            canvas.height = Math.max(1, Math.floor(vp.height));
+            await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+            const wrap = card.querySelector('.thumb-canvas-wrap');
+            if (wrap) { wrap.innerHTML = ''; wrap.appendChild(canvas); }
+          } catch (_) {}
+        });
+      }, { root: grid, rootMargin: '200px' });
+
+      for (let p = 1; p <= pdfDoc.numPages; p++) {
+        const card = document.createElement('div');
+        card.className = 'thumb-card' + (p === currentPage ? ' active' : '');
+        card.dataset.page = p;
+        card.innerHTML = `<div class="thumb-canvas-wrap"><span style="font-size:11px;color:#94a3b8;">Hal. ${p}</span></div><div class="thumb-label">[${p}] Halaman ${p}</div>`;
+        card.onclick = () => goToPage(p);
+        grid.appendChild(card);
+        thumbObserver.observe(card);
+      }
+    }
+
+    function updateThumbActive() {
+      document.querySelectorAll('#thumbGrid .thumb-card').forEach(c => {
+        const p = Number(c.dataset.page);
+        c.classList.toggle('active', p === currentPage);
+        const cnt = annotations.filter(a => a.page === p).length;
+        const lbl = c.querySelector('.thumb-label');
+        if (lbl) lbl.textContent = cnt > 0 ? `[${p}] Hal. ${p} (${cnt})` : `[${p}] Halaman ${p}`;
+      });
     }
 
     function updatePaginationUI() {
@@ -763,6 +855,7 @@
         vmBtn.textContent = viewMode === 'single' ? '1 Hal' : 'Semua';
         vmBtn.classList.toggle('active', viewMode === 'scroll');
       }
+      updateThumbActive();
     }
 
     window.prevPage = async () => {

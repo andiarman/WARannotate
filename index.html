@@ -121,10 +121,11 @@
         <span id="activeStatusBadge" class="badge badge-new">Baru Masuk</span>
         <span id="dirtyBadge" class="hidden" style="font-size:11px;color:#818cf8;">• Belum disimpan</span>
       </div>
-      <div style="display:flex;gap:8px;align-items:center;">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <button id="autosaveBtn" class="btn" onclick="toggleAutosave()" title="Aktifkan/nonaktifkan simpan otomatis ke GitHub" style="border-color:rgba(16,185,129,.4);color:#6ee7b7;">Autosave: ON</button>
         <span id="saveMsg" style="font-size:12px;color:#6ee7b7;"></span>
         <button class="btn" onclick="exportPdf()">Export PDF (Rust WASM)</button>
-        <button class="btn btn-primary" onclick="saveAnnotations()">Simpan ke GitHub</button>
+        <button class="btn btn-primary" onclick="saveAnnotations(true)">Simpan ke GitHub</button>
       </div>
     </header>
 
@@ -169,15 +170,29 @@
     <div class="workspace">
       <div id="pagesArea" class="pages-area"></div>
       <aside class="sidebar">
-        <div class="sidebar-head">Daftar Anotasi (<span id="annCount">0</span>)</div>
-        <div id="editorBox" class="editor-box hidden">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span id="editorTitle" style="font-size:12px;font-weight:700;color:#a5b4fc;">Edit</span>
-            <button class="btn btn-danger" style="padding:3px 8px;font-size:11px;" onclick="deleteSelected()">Hapus</button>
-          </div>
-          <textarea id="editorText" rows="3" placeholder="Tambahkan catatan / teks..."></textarea>
+        <div style="display:flex;border-bottom:1px solid var(--border);background:#0b1220;">
+          <button id="tabAnns" class="tab active" style="flex:1;border-radius:0;padding:10px;" onclick="switchSideTab('anns')">Anotasi (<span id="annCount">0</span>)</button>
+          <button id="tabHist" class="tab" style="flex:1;border-radius:0;padding:10px;" onclick="switchSideTab('hist')">Riwayat (<span id="histCount">1</span>)</button>
         </div>
-        <div id="annList" class="sidebar-list"></div>
+        <div id="annsPane" style="display:flex;flex-direction:column;flex:1;min-height:0;">
+          <div id="editorBox" class="editor-box hidden">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span id="editorTitle" style="font-size:12px;font-weight:700;color:#a5b4fc;">Edit</span>
+              <button class="btn btn-danger" style="padding:3px 8px;font-size:11px;" onclick="deleteSelected()">Hapus</button>
+            </div>
+            <textarea id="editorText" rows="3" placeholder="Tambahkan catatan / teks..."></textarea>
+          </div>
+          <div id="annList" class="sidebar-list"></div>
+        </div>
+        <div id="histPane" class="hidden" style="display:flex;flex-direction:column;flex:1;min-height:0;overflow-y:auto;padding:12px;gap:10px;">
+          <div style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;">Riwayat Aksi Sesi Ini</div>
+          <div id="sessionHistList" style="display:flex;flex-direction:column;gap:8px;"></div>
+          <div style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;margin-top:8px;display:flex;justify-content:space-between;align-items:center;">
+            <span>Riwayat Commit GitHub</span>
+            <button class="btn" style="padding:2px 7px;font-size:10px;" onclick="loadCommitHistory()">Refresh</button>
+          </div>
+          <div id="commitHistList" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
       </aside>
     </div>
   </div>
@@ -203,10 +218,14 @@
     let activeTool = 'highlight';
     let activeColor = COLORS[0];
     let annotations = [];
-    let history = [[]];
+    let history = [];
     let historyIdx = 0;
     let selectedId = null;
     let annSha = null;
+    let autosaveEnabled = true;
+    let autosaveTimer = null;
+    let isSavingNow = false;
+    let ghCommits = [];
 
     function uint8ToBase64(bytes) {
       let bin = '';
@@ -424,14 +443,45 @@
         annSha = aj.sha;
         if (aj.content) annotations = JSON.parse(base64ToUtf8(aj.content)).annotations || [];
       }
-      history = [JSON.parse(JSON.stringify(annotations))];
+      history = [{
+        label: 'Dokumen dibuka',
+        time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        snapshot: JSON.parse(JSON.stringify(annotations))
+      }];
       historyIdx = 0;
       selectedId = null;
       document.getElementById('dirtyBadge').classList.add('hidden');
+      document.getElementById('saveMsg').textContent = '';
 
       pdfDoc = await pdfjsLib.getDocument({ data: new Uint8Array(activeRawBytes) }).promise;
       await renderPages();
       renderSidebar();
+      renderHistory();
+      loadCommitHistory();
+    }
+
+    window.switchSideTab = (tab) => {
+      document.getElementById('tabAnns').classList.toggle('active', tab === 'anns');
+      document.getElementById('tabHist').classList.toggle('active', tab === 'hist');
+      document.getElementById('annsPane').classList.toggle('hidden', tab !== 'anns');
+      document.getElementById('histPane').classList.toggle('hidden', tab !== 'hist');
+    };
+
+    window.toggleAutosave = () => {
+      autosaveEnabled = !autosaveEnabled;
+      const btn = document.getElementById('autosaveBtn');
+      btn.textContent = autosaveEnabled ? 'Autosave: ON' : 'Autosave: OFF';
+      btn.style.borderColor = autosaveEnabled ? 'rgba(16,185,129,.4)' : 'var(--border)';
+      btn.style.color = autosaveEnabled ? '#6ee7b7' : '#94a3b8';
+    };
+
+    function scheduleAutosave() {
+      if (!autosaveEnabled) return;
+      clearTimeout(autosaveTimer);
+      document.getElementById('saveMsg').textContent = 'Menunggu autosave...';
+      autosaveTimer = setTimeout(() => {
+        saveAnnotations(false);
+      }, 2200);
     }
 
     window.backToDashboard = () => {
@@ -446,18 +496,46 @@
       await renderPages();
     };
 
-    function commit(next) {
+    function commit(next, label = 'Perubahan anotasi') {
       annotations = next;
       history = history.slice(0, historyIdx + 1);
-      history.push(JSON.parse(JSON.stringify(next)));
+      history.push({
+        label,
+        time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        snapshot: JSON.parse(JSON.stringify(next))
+      });
       historyIdx++;
       document.getElementById('dirtyBadge').classList.remove('hidden');
       renderOverlays();
       renderSidebar();
+      renderHistory();
+      scheduleAutosave();
     }
 
-    window.undo = () => { if (historyIdx > 0) { historyIdx--; annotations = JSON.parse(JSON.stringify(history[historyIdx])); renderOverlays(); renderSidebar(); } };
-    window.redo = () => { if (historyIdx < history.length - 1) { historyIdx++; annotations = JSON.parse(JSON.stringify(history[historyIdx])); renderOverlays(); renderSidebar(); } };
+    window.rollbackTo = (idx) => {
+      const entry = history[idx];
+      if (!entry) return;
+      const restored = JSON.parse(JSON.stringify(entry.snapshot));
+      selectedId = null;
+      commit(restored, `Rollback ke: ${entry.label}`);
+    };
+
+    window.undo = () => {
+      if (historyIdx > 0) {
+        historyIdx--;
+        annotations = JSON.parse(JSON.stringify(history[historyIdx].snapshot));
+        selectedId = null;
+        renderOverlays(); renderSidebar(); renderHistory(); scheduleAutosave();
+      }
+    };
+    window.redo = () => {
+      if (historyIdx < history.length - 1) {
+        historyIdx++;
+        annotations = JSON.parse(JSON.stringify(history[historyIdx].snapshot));
+        selectedId = null;
+        renderOverlays(); renderSidebar(); renderHistory(); scheduleAutosave();
+      }
+    };
 
     async function renderPages() {
       const area = document.getElementById('pagesArea');
@@ -507,12 +585,13 @@
 
         if (activeTool === 'note') {
           const id = 'ann_' + Date.now(); selectedId = id;
-          commit([...annotations, { id, page: pageNum, type: 'note', color: activeColor, x: pt.x, y: pt.y, width: 0.03, height: 0.03, text: '', author: 'Andi', createdAt: now, updatedAt: now }]);
+          commit([...annotations, { id, page: pageNum, type: 'note', color: activeColor, x: pt.x, y: pt.y, width: 0.03, height: 0.03, text: '', author: 'Andi', createdAt: now, updatedAt: now }], `Tambah Note (Hal. ${pageNum})`);
           return;
         }
         if (activeTool === 'stamp') {
           const id = 'ann_' + Date.now(); selectedId = id;
-          commit([...annotations, { id, page: pageNum, type: 'stamp', color: activeColor, x: pt.x, y: pt.y, width: 0.18, height: 0.04, stampLabel: document.getElementById('stampSelect').value, author: 'Andi', createdAt: now, updatedAt: now }]);
+          const lbl = document.getElementById('stampSelect').value;
+          commit([...annotations, { id, page: pageNum, type: 'stamp', color: activeColor, x: pt.x, y: pt.y, width: 0.18, height: 0.04, stampLabel: lbl, author: 'Andi', createdAt: now, updatedAt: now }], `Tambah Stempel ${lbl} (Hal. ${pageNum})`);
           return;
         }
         if (activeTool === 'text') {
@@ -526,7 +605,7 @@
           aBtn.onclick = () => {
             if (ta.value.trim()) {
               const id = 'ann_' + Date.now(); selectedId = id;
-              commit([...annotations, { id, page: pageNum, type: 'text', color: activeColor, x: pt.x, y: pt.y, width: 0.25, height: 0.05, text: ta.value.trim(), fontSize: 14, author: 'Andi', createdAt: now, updatedAt: now }]);
+              commit([...annotations, { id, page: pageNum, type: 'text', color: activeColor, x: pt.x, y: pt.y, width: 0.25, height: 0.05, text: ta.value.trim(), fontSize: 14, author: 'Andi', createdAt: now, updatedAt: now }], `Tambah Teks (Hal. ${pageNum})`);
             }
             box.remove();
           };
@@ -543,15 +622,15 @@
         if (!drawing) return; drawing = false;
         const now = new Date().toISOString(), sw = parseFloat(document.getElementById('strokeSelect').value), id = 'ann_' + Date.now();
         if (activeTool === 'pen' && penPts.length >= 2) {
-          selectedId = id; commit([...annotations, { id, page: pageNum, type: 'pen', color: activeColor, strokeWidth: sw, x: 0, y: 0, width: 1, height: 1, points: penPts, author: 'Andi', createdAt: now, updatedAt: now }]);
+          selectedId = id; commit([...annotations, { id, page: pageNum, type: 'pen', color: activeColor, strokeWidth: sw, x: 0, y: 0, width: 1, height: 1, points: penPts, author: 'Andi', createdAt: now, updatedAt: now }], `Tambah Pena (Hal. ${pageNum})`);
         } else if (activeTool === 'arrow') {
           if (Math.hypot(cur.x - start.x, cur.y - start.y) > 0.01) {
-            selectedId = id; commit([...annotations, { id, page: pageNum, type: 'arrow', color: activeColor, strokeWidth: sw, x: start.x, y: start.y, x2: cur.x, y2: cur.y, width: Math.abs(cur.x - start.x), height: Math.abs(cur.y - start.y), author: 'Andi', createdAt: now, updatedAt: now }]);
+            selectedId = id; commit([...annotations, { id, page: pageNum, type: 'arrow', color: activeColor, strokeWidth: sw, x: start.x, y: start.y, x2: cur.x, y2: cur.y, width: Math.abs(cur.x - start.x), height: Math.abs(cur.y - start.y), author: 'Andi', createdAt: now, updatedAt: now }], `Tambah Panah (Hal. ${pageNum})`);
           }
         } else {
           const x = Math.min(start.x, cur.x), y = Math.min(start.y, cur.y), width = Math.abs(cur.x - start.x), height = Math.abs(cur.y - start.y);
           if (width > 0.008 && height > 0.005) {
-            selectedId = id; commit([...annotations, { id, page: pageNum, type: activeTool, color: activeColor, strokeWidth: sw, opacity: activeTool === 'highlight' ? 0.35 : 0.95, x, y, width, height, author: 'Andi', createdAt: now, updatedAt: now }]);
+            selectedId = id; commit([...annotations, { id, page: pageNum, type: activeTool, color: activeColor, strokeWidth: sw, opacity: activeTool === 'highlight' ? 0.35 : 0.95, x, y, width, height, author: 'Andi', createdAt: now, updatedAt: now }], `Tambah ${TOOL_NAMES[activeTool] || activeTool} (Hal. ${pageNum})`);
           }
         }
       };
@@ -608,6 +687,7 @@
           annotations = annotations.map(a => a.id === sel.id ? { ...a, ...(sel.type === 'text' || sel.type === 'note' ? { text: ta.value } : { comment: ta.value }), updatedAt: new Date().toISOString() } : a);
           document.getElementById('dirtyBadge').classList.remove('hidden');
           renderOverlays();
+          scheduleAutosave();
         };
       } else ed.classList.add('hidden');
 
@@ -624,15 +704,91 @@
 
     window.deleteSelected = () => {
       if (!selectedId) return;
+      const target = annotations.find(a => a.id === selectedId);
       const next = annotations.filter(a => a.id !== selectedId);
       selectedId = null;
-      commit(next);
+      commit(next, `Hapus ${target ? (TOOL_NAMES[target.type] || target.type) : 'Anotasi'}`);
     };
 
-    window.saveAnnotations = async () => {
+    function renderHistory() {
+      document.getElementById('histCount').textContent = history.length;
+      const list = document.getElementById('sessionHistList');
+      list.innerHTML = '';
+      for (let i = history.length - 1; i >= 0; i--) {
+        const h = history[i];
+        const isCurrent = i === historyIdx;
+        const card = document.createElement('div');
+        card.className = 'ann-card' + (isCurrent ? ' selected' : '');
+        card.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <strong style="font-size:12px;">${h.label}</strong>
+            ${isCurrent ? '<span class="badge badge-done" style="font-size:10px;">Aktif</span>' : `<button class="btn" style="padding:2px 8px;font-size:10px;">Rollback</button>`}
+          </div>
+          <div style="font-size:11px;color:#94a3b8;margin-top:4px;">${h.time} • ${h.snapshot.length} anotasi</div>
+        `;
+        if (!isCurrent) {
+          card.querySelector('button').onclick = (e) => { e.stopPropagation(); rollbackTo(i); };
+        }
+        list.appendChild(card);
+      }
+    }
+
+    window.loadCommitHistory = async () => {
       if (!activeItem) return;
+      const el = document.getElementById('commitHistList');
+      el.innerHTML = '<div style="font-size:11px;color:#64748b;">Memuat riwayat commit...</div>';
+      try {
+        const annPath = `pdfs/.annotations/${activeItem.name}.json`;
+        const res = await fetch(`${API_BASE}/commits?path=${encodeURIComponent(annPath)}`);
+        if (!res.ok) { el.innerHTML = '<div style="font-size:11px;color:#64748b;">Belum ada commit di GitHub.</div>'; return; }
+        ghCommits = await res.json();
+        if (!Array.isArray(ghCommits) || !ghCommits.length) {
+          el.innerHTML = '<div style="font-size:11px;color:#64748b;">Belum ada commit di GitHub.</div>';
+          return;
+        }
+        el.innerHTML = '';
+        ghCommits.forEach((c, idx) => {
+          const shortSha = (c.sha || '').slice(0, 7);
+          const dateStr = c.commit?.author?.date ? new Date(c.commit.author.date).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' }) : '';
+          const msg = c.commit?.message || 'Update annotations';
+          const card = document.createElement('div');
+          card.className = 'ann-card';
+          card.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <code style="font-size:11px;color:#a5b4fc;">${shortSha}</code>
+              ${idx === 0 ? '<span style="font-size:10px;color:#6ee7b7;">Terbaru</span>' : '<button class="btn" style="padding:2px 8px;font-size:10px;">Pulihkan</button>'}
+            </div>
+            <div style="font-size:11px;color:#cbd5e1;margin-top:3px;">${msg}</div>
+            <div style="font-size:10px;color:#64748b;margin-top:2px;">${dateStr}</div>
+          `;
+          if (idx > 0) {
+            card.querySelector('button').onclick = () => rollbackToCommit(c.sha, shortSha);
+          }
+          el.appendChild(card);
+        });
+      } catch {
+        el.innerHTML = '<div style="font-size:11px;color:#64748b;">Gagal memuat riwayat commit.</div>';
+      }
+    };
+
+    window.rollbackToCommit = async (sha, shortSha) => {
+      if (!activeItem) return;
+      const annPath = `pdfs/.annotations/${activeItem.name}.json`;
+      const res = await fetch(`${API_BASE}/contents?path=${encodeURIComponent(annPath)}&ref=${encodeURIComponent(sha)}`);
+      if (!res.ok) return alert('Gagal mengambil versi commit tersebut.');
+      const data = await res.json();
+      if (!data.content) return;
+      const parsed = JSON.parse(base64ToUtf8(data.content));
+      selectedId = null;
+      commit(parsed.annotations || [], `Rollback ke commit ${shortSha}`);
+    };
+
+    window.saveAnnotations = async (includeFlattenedPdf = true) => {
+      if (!activeItem || isSavingNow) return;
+      isSavingNow = true;
+      clearTimeout(autosaveTimer);
       const msg = document.getElementById('saveMsg');
-      msg.textContent = 'Menyimpan (Rust WASM)...';
+      msg.textContent = includeFlattenedPdf ? 'Menyimpan & export PDF...' : 'Autosave ke GitHub...';
       try {
         const payload = {
           fileName: activeItem.name,
@@ -643,12 +799,14 @@
           annotations
         };
         const annPath = `pdfs/.annotations/${activeItem.name}.json`;
+        const chkAnn = await fetch(`${API_BASE}/contents?path=${encodeURIComponent(annPath)}`);
+        if (chkAnn.ok) annSha = (await chkAnn.json()).sha;
         const res = await fetch(`${API_BASE}/contents`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             path: annPath,
-            message: `Update annotations for ${activeItem.name}`,
+            message: `${includeFlattenedPdf ? 'Save' : 'Autosave'} annotations for ${activeItem.name} (${annotations.length} items)`,
             content: utf8ToBase64(JSON.stringify(payload, null, 2)),
             ...(annSha ? { sha: annSha } : {})
           })
@@ -657,7 +815,7 @@
         if (!res.ok) throw new Error(data.message || 'Gagal menyimpan');
         annSha = data.content?.sha || annSha;
 
-        if (window.rustExportAnnotatedPdf && activeRawBytes) {
+        if (includeFlattenedPdf && window.rustExportAnnotatedPdf && activeRawBytes) {
           const outBytes = window.rustExportAnnotatedPdf(activeRawBytes, JSON.stringify(annotations));
           const expPath = `pdfs/annotated/${activeItem.name}`;
           let expSha;
@@ -676,10 +834,13 @@
         }
 
         document.getElementById('dirtyBadge').classList.add('hidden');
-        msg.textContent = 'Tersimpan ke GitHub!';
-        setTimeout(() => msg.textContent = '', 3000);
+        const t = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        msg.textContent = includeFlattenedPdf ? `Tersimpan (${t})` : `Autosaved (${t})`;
+        loadCommitHistory();
       } catch (err) {
         msg.textContent = err.message;
+      } finally {
+        isSavingNow = false;
       }
     };
 

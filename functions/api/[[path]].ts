@@ -76,12 +76,30 @@ export async function onRequest(context: {
     );
   }
 
-  if (subPath === '/contents' && request.method === 'GET') {
-    const path = url.searchParams.get('path') || 'pdfs';
+  if (subPath === '/commits' && request.method === 'GET') {
+    const path = url.searchParams.get('path') || '';
     if (!isSafePdfPath(path)) {
       return jsonResponse({ message: 'Path not allowed' }, 403, request);
     }
-    const ghUrl = `https://api.github.com/repos/${OWNER}/${REPO}/contents/${path}?ref=${BRANCH}`;
+    const ghUrl = `https://api.github.com/repos/${OWNER}/${REPO}/commits?path=${encodeURIComponent(path)}&per_page=12`;
+    let res = await fetch(ghUrl, { headers: ghHeaders(env) });
+    if (res.status === 401 && env.GITHUB_TOKEN) {
+      res = await fetch(ghUrl, { headers: ghHeaders({}) });
+    }
+    const body = await res.text();
+    return new Response(body, {
+      status: res.status,
+      headers: { 'Content-Type': 'application/json', ...corsHeaders(request) },
+    });
+  }
+
+  if (subPath === '/contents' && request.method === 'GET') {
+    const path = url.searchParams.get('path') || 'pdfs';
+    const ref = url.searchParams.get('ref') || BRANCH;
+    if (!isSafePdfPath(path)) {
+      return jsonResponse({ message: 'Path not allowed' }, 403, request);
+    }
+    const ghUrl = `https://api.github.com/repos/${OWNER}/${REPO}/contents/${path}?ref=${encodeURIComponent(ref)}`;
     let res = await fetch(ghUrl, { headers: ghHeaders(env) });
     if (res.status === 401 && env.GITHUB_TOKEN) {
       // Fallback to unauthenticated read for public repo if token is invalid/expired

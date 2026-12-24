@@ -48,8 +48,8 @@ function ghHeaders(env: Env, accept = 'application/vnd.github+json'): Record<str
     'User-Agent': 'WARannotate-Cloudflare-Pages',
     'X-GitHub-Api-Version': '2022-11-28',
   };
-  if (env.GITHUB_TOKEN) {
-    headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
+  if (env.GITHUB_TOKEN && env.GITHUB_TOKEN.trim()) {
+    headers.Authorization = `Bearer ${env.GITHUB_TOKEN.trim()}`;
   }
   return headers;
 }
@@ -82,7 +82,11 @@ export async function onRequest(context: {
       return jsonResponse({ message: 'Path not allowed' }, 403, request);
     }
     const ghUrl = `https://api.github.com/repos/${OWNER}/${REPO}/contents/${path}?ref=${BRANCH}`;
-    const res = await fetch(ghUrl, { headers: ghHeaders(env) });
+    let res = await fetch(ghUrl, { headers: ghHeaders(env) });
+    if (res.status === 401 && env.GITHUB_TOKEN) {
+      // Fallback to unauthenticated read for public repo if token is invalid/expired
+      res = await fetch(ghUrl, { headers: ghHeaders({}) });
+    }
     const body = await res.text();
     return new Response(body, {
       status: res.status,

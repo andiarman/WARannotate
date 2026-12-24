@@ -300,7 +300,10 @@
           document.getElementById('tokenWarn').classList.toggle('hidden', Boolean(health.hasToken));
         }
         if (dRes.status === 404) { docs = []; renderList(); return; }
-        if (!dRes.ok) throw new Error('Gagal membaca daftar PDF');
+        if (!dRes.ok) {
+          const errJson = await dRes.json().catch(() => ({}));
+          throw new Error(errJson.message || `Gagal membaca daftar PDF (${dRes.status})`);
+        }
         const entries = await dRes.json();
         const pdfs = (Array.isArray(entries) ? entries : []).filter(x => x.type === 'file' && x.name.toLowerCase().endsWith('.pdf'));
 

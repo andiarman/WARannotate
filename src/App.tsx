@@ -3,16 +3,15 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Cloud,
   ExternalLink,
   FileText,
   FolderGit2,
-  KeyRound,
   Loader2,
   RefreshCw,
   Search,
   Trash2,
   Upload,
-  X,
 } from 'lucide-react';
 import type {
   AnnotationPayload,
@@ -23,6 +22,7 @@ import type {
 } from './types/annotation';
 import {
   TARGET_REPO,
+  checkWorkerHealth,
   deletePdfFromGitHub,
   fetchGitHubAnnotations,
   fetchGitHubPdfBytes,
@@ -32,49 +32,32 @@ import {
 } from './services/github';
 import { PdfAnnotatorView } from './components/PdfAnnotatorView';
 
-const TOKEN_STORAGE_KEY = 'warannotate_github_token_v1';
-const AUTHOR_STORAGE_KEY = 'warannotate_author_v1';
-
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+const FIXED_CONFIG: GitHubConfig = {
+  owner: TARGET_REPO.owner,
+  repo: TARGET_REPO.repo,
+  branch: TARGET_REPO.branch,
+  directory: TARGET_REPO.directory,
+  token: '',
+  authorName: 'Andi',
+};
+
 export function App() {
-  const envToken = (import.meta.env.VITE_GITHUB_TOKEN as string | undefined) || '';
-
-  const [token, setToken] = useState<string>(() => {
-    return envToken || localStorage.getItem(TOKEN_STORAGE_KEY) || '';
-  });
-  const [authorName, setAuthorName] = useState<string>(() => {
-    return localStorage.getItem(AUTHOR_STORAGE_KEY) || 'Andi';
-  });
-
-  const config: GitHubConfig = {
-    owner: TARGET_REPO.owner,
-    repo: TARGET_REPO.repo,
-    branch: TARGET_REPO.branch,
-    directory: TARGET_REPO.directory,
-    token,
-    authorName,
-  };
-
   const [docs, setDocs] = useState<PdfDocumentItem[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [workerHasToken, setWorkerHasToken] = useState<boolean | null>(null);
 
   const [filterStatus, setFilterStatus] = useState<'all' | DocumentStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isDragging, setIsDragging] = useState(false);
 
-  // Minimal token modal only when write access is needed and token isn't set
-  const [showTokenModal, setShowTokenModal] = useState(false);
-  const [tokenDraft, setTokenDraft] = useState(token);
-  const [authorDraft, setAuthorDraft] = useState(authorName);
-
-  // Active opened document in Annotator view
   const [activeDoc, setActiveDoc] = useState<{
     item: PdfDocumentItem;
     bytes: Uint8Array;
@@ -89,46 +72,25 @@ export function App() {
     setErrorMsg(null);
     setLoadingDocs(true);
     try {
-      const items = await listGitHubPdfs({
-        owner: TARGET_REPO.owner,
-        repo: TARGET_REPO.repo,
-        branch: TARGET_REPO.branch,
-        directory: TARGET_REPO.directory,
-        token,
-        authorName,
-      });
+      const [items, health] = await Promise.all([
+        listGitHubPdfs(FIXED_CONFIG),
+        checkWorkerHealth().catch(() => ({ ok: false, hasToken: false })),
+      ]);
       setDocs(items);
+      setWorkerHasToken(health.hasToken);
     } catch (err) {
       setErrorMsg((err as Error).message);
     } finally {
       setLoadingDocs(false);
     }
-  }, [token, authorName]);
+  }, []);
 
   useEffect(() => {
     loadDocuments();
   }, [loadDocuments]);
 
-  const handleSaveToken = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanToken = tokenDraft.trim();
-    const cleanAuthor = authorDraft.trim() || 'Andi';
-    setToken(cleanToken);
-    setAuthorName(cleanAuthor);
-    localStorage.setItem(TOKEN_STORAGE_KEY, cleanToken);
-    localStorage.setItem(AUTHOR_STORAGE_KEY, cleanAuthor);
-    setShowTokenModal(false);
-    setErrorMsg(null);
-  };
-
   const handleUploadFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    if (!token.trim()) {
-      setTokenDraft('');
-      setAuthorDraft(authorName);
-      setShowTokenModal(true);
-      return;
-    }
     setErrorMsg(null);
     setUploading(true);
     try {
@@ -138,16 +100,11 @@ export function App() {
         }
         const buf = await file.arrayBuffer();
         const bytes = new Uint8Array(buf);
-        await uploadPdfToGitHub(config, file.name, bytes);
+        await uploadPdfToGitHub(FIXED_CONFIG, file.name, bytes);
       }
       await loadDocuments();
     } catch (err) {
-      const msg = (err as Error).message;
-      if (msg === 'TOKEN_REQUIRED') {
-        setShowTokenModal(true);
-      } else {
-        setErrorMsg(msg);
-      }
+      setErrorMsg((err as Error).message);
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -159,8 +116,8 @@ export function App() {
     setErrorMsg(null);
     try {
       const [bytes, annRes] = await Promise.all([
-        fetchGitHubPdfBytes(config, item.path),
-        fetchGitHubAnnotations(config, item.name),
+        fetchGitHubPdfBytes(FIXED_CONFIG, item.path),
+        fetchGitHubAnnotations(FIXED_CONFIG, item.name),
       ]);
       setActiveDoc({
         item,
@@ -180,10 +137,6 @@ export function App() {
     flattenedPdf: Uint8Array
   ) => {
     if (!activeDoc) return;
-    if (!token.trim()) {
-      setShowTokenModal(true);
-      throw new Error('Masukkan GitHub Token untuk menyimpan ke repositori.');
-    }
     const { item, annotationSha } = activeDoc;
 
     const payload: AnnotationPayload = {
@@ -191,12 +144,12 @@ export function App() {
       fileSha: item.sha,
       status: annotations.length > 0 ? 'sudah_anotate' : 'baru_masuk',
       updatedAt: new Date().toISOString(),
-      updatedBy: authorName || 'Andi',
+      updatedBy: FIXED_CONFIG.authorName,
       annotations,
     };
 
     const res = await saveAnnotationsToGitHub(
-      config,
+      FIXED_CONFIG,
       payload,
       annotationSha,
       flattenedPdf
@@ -211,14 +164,10 @@ export function App() {
   };
 
   const handleDeleteDoc = async (item: PdfDocumentItem) => {
-    if (!token.trim()) {
-      setShowTokenModal(true);
-      return;
-    }
     if (!confirm(`Hapus "${item.name}" dari GitHub?`)) return;
     setErrorMsg(null);
     try {
-      await deletePdfFromGitHub(config, item);
+      await deletePdfFromGitHub(FIXED_CONFIG, item);
       await loadDocuments();
     } catch (err) {
       setErrorMsg((err as Error).message);
@@ -227,67 +176,17 @@ export function App() {
 
   if (activeDoc) {
     return (
-      <>
-        <PdfAnnotatorView
-          docItem={activeDoc.item}
-          pdfBytes={activeDoc.bytes}
-          initialAnnotations={activeDoc.annotations}
-          authorName={authorName || 'Andi'}
-          onBack={() => {
-            setActiveDoc(null);
-            loadDocuments();
-          }}
-          onSave={handleSaveAnnotations}
-        />
-        {showTokenModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-            <div className="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl p-5 space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <KeyRound className="w-4 h-4 text-indigo-400" />
-                  Otorisasi Tulis ke GitHub
-                </h2>
-                <button
-                  onClick={() => setShowTokenModal(false)}
-                  className="p-1 rounded hover:bg-slate-800 text-slate-400"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <form onSubmit={handleSaveToken} className="space-y-3">
-                <div>
-                  <label className="block text-xs text-slate-300 mb-1">
-                    GitHub Personal Access Token (PAT)
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    placeholder="ghp_... / github_pat_..."
-                    value={tokenDraft}
-                    onChange={(e) => setTokenDraft(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 outline-none focus:border-indigo-500"
-                  />
-                </div>
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowTokenModal(false)}
-                    className="px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-slate-200"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white"
-                  >
-                    Simpan Token
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-      </>
+      <PdfAnnotatorView
+        docItem={activeDoc.item}
+        pdfBytes={activeDoc.bytes}
+        initialAnnotations={activeDoc.annotations}
+        authorName={FIXED_CONFIG.authorName}
+        onBack={() => {
+          setActiveDoc(null);
+          loadDocuments();
+        }}
+        onSave={handleSaveAnnotations}
+      />
     );
   }
 
@@ -336,7 +235,7 @@ export function App() {
               >
                 <FolderGit2 className="w-3.5 h-3.5 text-indigo-400" />
                 <span>
-                  {TARGET_REPO.owner}/{TARGET_REPO.repo} ({TARGET_REPO.branch})
+                  {TARGET_REPO.owner}/{TARGET_REPO.repo}/{TARGET_REPO.directory}
                 </span>
                 <ExternalLink className="w-3 h-3" />
               </a>
@@ -344,6 +243,16 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2.5">
+            <span
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium border ${
+                workerHasToken
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                  : 'bg-slate-800 border-slate-700 text-slate-300'
+              }`}
+            >
+              <Cloud className="w-3.5 h-3.5" />
+              {workerHasToken ? 'Cloudflare Proxy Aktif' : 'Cloudflare Proxy'}
+            </span>
             <input
               ref={fileInputRef}
               type="file"
@@ -364,29 +273,35 @@ export function App() {
               )}
               {uploading ? 'Mengunggah...' : 'Upload PDF'}
             </button>
-            {!envToken && (
-              <button
-                onClick={() => {
-                  setTokenDraft(token);
-                  setAuthorDraft(authorName);
-                  setShowTokenModal(true);
-                }}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium border transition ${
-                  token
-                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
-                    : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-                }`}
-                title="Atur GitHub Personal Access Token untuk upload & simpan"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>{token ? 'Token Aktif' : 'Set Token'}</span>
-              </button>
-            )}
           </div>
         </div>
       </header>
 
       <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6 flex-1">
+        {workerHasToken === false && (
+          <div className="flex items-center justify-between gap-4 p-4 rounded-2xl bg-amber-950/30 border border-amber-500/30 flex-wrap">
+            <div className="flex items-center gap-3">
+              <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
+              <div className="text-xs">
+                <p className="font-semibold text-amber-200">
+                  Worker Cloudflare belum memiliki Secret <code className="text-amber-100">GITHUB_TOKEN</code>
+                </p>
+                <p className="text-slate-400 mt-0.5">
+                  Tambahkan Secret <code className="text-slate-200">GITHUB_TOKEN</code> (Fine-grained PAT untuk <code className="text-slate-200">andiarman/WARannotate</code>) di Cloudflare Dashboard Worker <strong className="text-slate-200">warannotate-proxy</strong> agar upload & simpan berjalan otomatis dari browser mana saja.
+                </p>
+              </div>
+            </div>
+            <a
+              href="https://dash.cloudflare.com/12088c5c8bf3b0b6e82850bf654516a9/workers/services/view/warannotate-proxy/production/settings"
+              target="_blank"
+              rel="noreferrer"
+              className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-xs font-semibold text-white transition"
+            >
+              Buka Cloudflare Settings
+            </a>
+          </div>
+        )}
+
         {errorMsg && (
           <div className="flex items-center gap-2.5 p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/40 text-xs text-rose-200">
             <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
@@ -587,72 +502,6 @@ export function App() {
             <p className="text-xs text-indigo-200 mt-1">
               Otomatis masuk ke {TARGET_REPO.owner}/{TARGET_REPO.repo} dengan status "Baru Masuk"
             </p>
-          </div>
-        </div>
-      )}
-
-      {/* Lightweight PAT modal (only for write operations if VITE_GITHUB_TOKEN is not set) */}
-      {showTokenModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800">
-              <div className="flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-indigo-400" />
-                <h2 className="text-sm font-semibold text-white">
-                  GitHub Token untuk Upload & Simpan
-                </h2>
-              </div>
-              <button
-                onClick={() => setShowTokenModal(false)}
-                className="p-1 rounded-lg hover:bg-slate-800 text-slate-400"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveToken} className="p-5 space-y-4">
-              <p className="text-xs text-slate-400">
-                Repositori <strong className="text-slate-200">{TARGET_REPO.owner}/{TARGET_REPO.repo}</strong> sudah terhubung otomatis. Untuk mengunggah PDF atau menyimpan anotasi ke GitHub, masukkan PAT dengan izin <code className="text-slate-200">Contents: Read & Write</code> (atau isi <code className="text-slate-200">VITE_GITHUB_TOKEN</code> di <code className="text-slate-200">.env.local</code>).
-              </p>
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
-                  GitHub Personal Access Token (PAT)
-                </label>
-                <input
-                  type="password"
-                  required
-                  placeholder="ghp_... atau github_pat_..."
-                  value={tokenDraft}
-                  onChange={(e) => setTokenDraft(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 outline-none focus:border-indigo-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
-                  Nama Reviewer
-                </label>
-                <input
-                  type="text"
-                  value={authorDraft}
-                  onChange={(e) => setAuthorDraft(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 outline-none focus:border-indigo-500"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setShowTokenModal(false)}
-                  className="px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-slate-200"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white"
-                >
-                  Simpan Token
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}

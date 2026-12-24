@@ -1,10 +1,13 @@
 import type { AnnotationPayload, GitHubConfig, PdfDocumentItem } from '../types/annotation';
 
-const GITHUB_API = 'https://api.github.com';
+export const TARGET_REPO = {
+  owner: 'andiarman',
+  repo: 'WARannotate',
+  branch: 'main',
+  directory: 'pdfs',
+} as const;
 
-function normalizeDir(dir: string): string {
-  return dir.replace(/^\/+|\/+$/g, '');
-}
+export const WORKER_URL = 'https://warannotate-proxy.vaultman.workers.dev';
 
 function joinPath(...parts: string[]): string {
   return parts
@@ -12,13 +15,6 @@ function joinPath(...parts: string[]): string {
     .filter(Boolean)
     .join('/');
 }
-
-export const TARGET_REPO = {
-  owner: 'andiarman',
-  repo: 'WARannotate',
-  branch: 'main',
-  directory: 'pdfs',
-} as const;
 
 export function uint8ToBase64(bytes: Uint8Array): string {
   const chunkSize = 0x8000;
@@ -45,18 +41,6 @@ export function base64ToUtf8(b64: string): string {
   return new TextDecoder().decode(bytes);
 }
 
-function buildHeaders(token: string, extra: Record<string, string> = {}): HeadersInit {
-  const headers: Record<string, string> = {
-    Accept: 'application/vnd.github+json',
-    'X-GitHub-Api-Version': '2022-11-28',
-    ...extra,
-  };
-  if (token.trim()) {
-    headers.Authorization = `Bearer ${token.trim()}`;
-  }
-  return headers;
-}
-
 interface GitHubContentEntry {
   name: string;
   path: string;
@@ -68,38 +52,15 @@ interface GitHubContentEntry {
   content?: string;
 }
 
-export async function testGitHubConnection(config: GitHubConfig): Promise<{ ok: boolean; message: string }> {
-  if (!config.owner || !config.repo || !config.token) {
-    return { ok: false, message: 'Owner, Repo, dan Token GitHub wajib diisi.' };
-  }
-  const url = `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}`;
-  const res = await fetch(url, {
-    headers: buildHeaders(config.token),
-    cache: 'no-store',
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    return {
-      ok: false,
-      message: err.message || `Gagal terhubung ke GitHub (${res.status})`,
-    };
-  }
-  const data = await res.json();
-  return {
-    ok: true,
-    message: `Terhubung ke ${data.full_name} (${data.private ? 'Private' : 'Public'})`,
-  };
+export async function checkWorkerHealth(): Promise<{ ok: boolean; hasToken: boolean }> {
+  const res = await fetch(`${WORKER_URL}/health`, { cache: 'no-store' });
+  if (!res.ok) return { ok: false, hasToken: false };
+  return res.json();
 }
 
-export async function listGitHubPdfs(config: GitHubConfig): Promise<PdfDocumentItem[]> {
-  const dir = normalizeDir(config.directory);
-  const branch = config.branch || 'main';
-  const dirUrl = `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${dir}?ref=${encodeURIComponent(branch)}`;
-
-  const res = await fetch(dirUrl, {
-    headers: buildHeaders(config.token),
-    cache: 'no-store',
-  });
+export async function listGitHubPdfs(_config?: GitHubConfig): Promise<PdfDocumentItem[]> {
+  const dirUrl = `${WORKER_URL}/contents?path=${encodeURIComponent(TARGET_REPO.directory)}`;
+  const res = await fetch(dirUrl, { cache: 'no-store' });
 
   if (res.status === 404) {
     return [];
@@ -119,15 +80,12 @@ export async function listGitHubPdfs(config: GitHubConfig): Promise<PdfDocumentI
   );
 
   // Fetch .annotations folder metadata if it exists
-  const annDir = joinPath(dir, '.annotations');
+  const annDir = joinPath(TARGET_REPO.directory, '.annotations');
   const annMap = new Map<string, { sha: string; payload: AnnotationPayload }>();
 
   try {
-    const annUrl = `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${annDir}?ref=${encodeURIComponent(branch)}`;
-    const annRes = await fetch(annUrl, {
-      headers: buildHeaders(config.token),
-      cache: 'no-store',
-    });
+    const annUrl = `${WORKER_URL}/contents?path=${encodeURIComponent(annDir)}`;
+    const annRes = await fetch(annUrl, { cache: 'no-store' });
     if (annRes.ok) {
       const annEntries: GitHubContentEntry[] = await annRes.json();
       if (Array.isArray(annEntries)) {
@@ -137,8 +95,8 @@ export async function listGitHubPdfs(config: GitHubConfig): Promise<PdfDocumentI
             .map(async (annEntry) => {
               try {
                 const fileRes = await fetch(
-                  `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${annEntry.path}?ref=${encodeURIComponent(branch)}`,
-                  { headers: buildHeaders(config.token), cache: 'no-store' }
+                  `${WORKER_URL}/contents?path=${encodeURIComponent(annEntry.path)}`,
+                  { cache: 'no-store' }
                 );
                 if (fileRes.ok) {
                   const fileJson: GitHubContentEntry = await fileRes.json();
@@ -162,8 +120,7 @@ export async function listGitHubPdfs(config: GitHubConfig): Promise<PdfDocumentI
   return pdfFiles.map((file) => {
     const ann = annMap.get(file.name);
     const count = ann?.payload.annotations?.length ?? 0;
-    const isAnnotated =
-      ann?.payload.status === 'sudah_anotate' || count > 0;
+    const isAnnotated = ann?.payload.status === 'sudah_anotate' || count > 0;
 
     return {
       name: file.name,
@@ -183,17 +140,11 @@ export async function listGitHubPdfs(config: GitHubConfig): Promise<PdfDocumentI
 }
 
 export async function fetchGitHubPdfBytes(
-  config: GitHubConfig,
+  _config: GitHubConfig,
   path: string
 ): Promise<Uint8Array> {
-  const branch = config.branch || 'main';
-  const url = `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${path}?ref=${encodeURIComponent(branch)}`;
-  const res = await fetch(url, {
-    headers: buildHeaders(config.token, {
-      Accept: 'application/vnd.github.raw',
-    }),
-    cache: 'no-store',
-  });
+  const url = `${WORKER_URL}/raw?path=${encodeURIComponent(path)}`;
+  const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) {
     throw new Error(`Gagal mengunduh PDF dari GitHub (${res.status})`);
   }
@@ -202,18 +153,13 @@ export async function fetchGitHubPdfBytes(
 }
 
 export async function fetchGitHubAnnotations(
-  config: GitHubConfig,
+  _config: GitHubConfig,
   pdfFileName: string
 ): Promise<{ payload: AnnotationPayload | null; sha?: string }> {
-  const dir = normalizeDir(config.directory);
-  const branch = config.branch || 'main';
-  const annPath = joinPath(dir, '.annotations', `${pdfFileName}.json`);
-  const url = `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${annPath}?ref=${encodeURIComponent(branch)}`;
+  const annPath = joinPath(TARGET_REPO.directory, '.annotations', `${pdfFileName}.json`);
+  const url = `${WORKER_URL}/contents?path=${encodeURIComponent(annPath)}`;
 
-  const res = await fetch(url, {
-    headers: buildHeaders(config.token),
-    cache: 'no-store',
-  });
+  const res = await fetch(url, { cache: 'no-store' });
 
   if (res.status === 404) {
     return { payload: null };
@@ -229,45 +175,31 @@ export async function fetchGitHubAnnotations(
   return { payload, sha: data.sha };
 }
 
-async function getExistingFileSha(
-  config: GitHubConfig,
-  path: string
-): Promise<string | undefined> {
-  const branch = config.branch || 'main';
-  const url = `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${path}?ref=${encodeURIComponent(branch)}`;
-  const res = await fetch(url, {
-    headers: buildHeaders(config.token),
-    cache: 'no-store',
-  });
+async function getExistingFileSha(path: string): Promise<string | undefined> {
+  const url = `${WORKER_URL}/contents?path=${encodeURIComponent(path)}`;
+  const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) return undefined;
   const data: GitHubContentEntry = await res.json();
   return data.sha;
 }
 
 export async function uploadPdfToGitHub(
-  config: GitHubConfig,
+  _config: GitHubConfig,
   fileName: string,
   bytes: Uint8Array,
   commitMessage?: string
 ): Promise<{ path: string; sha: string }> {
-  if (!config.token.trim()) {
-    throw new Error('TOKEN_REQUIRED');
-  }
-  const dir = normalizeDir(config.directory);
   const safeName = fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
-  const targetPath = joinPath(dir, safeName);
-  const branch = config.branch || 'main';
+  const targetPath = joinPath(TARGET_REPO.directory, safeName);
+  const existingSha = await getExistingFileSha(targetPath);
 
-  const existingSha = await getExistingFileSha(config, targetPath);
-
-  const url = `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${targetPath}`;
-  const res = await fetch(url, {
+  const res = await fetch(`${WORKER_URL}/contents`, {
     method: 'PUT',
-    headers: buildHeaders(config.token, { 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      path: targetPath,
       message: commitMessage || `Upload PDF: ${safeName}`,
       content: uint8ToBase64(bytes),
-      branch,
       ...(existingSha ? { sha: existingSha } : {}),
     }),
   });
@@ -285,41 +217,33 @@ export async function uploadPdfToGitHub(
 }
 
 export async function saveAnnotationsToGitHub(
-  config: GitHubConfig,
+  _config: GitHubConfig,
   payload: AnnotationPayload,
   knownSha?: string,
   flattenedPdfBytes?: Uint8Array
 ): Promise<{ sha: string }> {
-  if (!config.token.trim()) {
-    throw new Error('TOKEN_REQUIRED');
-  }
-  const dir = normalizeDir(config.directory);
-  const branch = config.branch || 'main';
-  const annPath = joinPath(dir, '.annotations', `${payload.fileName}.json`);
-
-  let sha = knownSha || (await getExistingFileSha(config, annPath));
+  const annPath = joinPath(TARGET_REPO.directory, '.annotations', `${payload.fileName}.json`);
+  let sha = knownSha || (await getExistingFileSha(annPath));
 
   const putBody = (currentSha?: string) =>
     JSON.stringify({
+      path: annPath,
       message: `Update annotations for ${payload.fileName} (${payload.annotations.length} items)`,
       content: utf8ToBase64(JSON.stringify(payload, null, 2)),
-      branch,
       ...(currentSha ? { sha: currentSha } : {}),
     });
 
-  const url = `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${annPath}`;
-  let res = await fetch(url, {
+  let res = await fetch(`${WORKER_URL}/contents`, {
     method: 'PUT',
-    headers: buildHeaders(config.token, { 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: putBody(sha),
   });
 
-  // Retry once on 409 conflict
   if (res.status === 409) {
-    sha = await getExistingFileSha(config, annPath);
-    res = await fetch(url, {
+    sha = await getExistingFileSha(annPath);
+    res = await fetch(`${WORKER_URL}/contents`, {
       method: 'PUT',
-      headers: buildHeaders(config.token, { 'Content-Type': 'application/json' }),
+      headers: { 'Content-Type': 'application/json' },
       body: putBody(sha),
     });
   }
@@ -331,44 +255,35 @@ export async function saveAnnotationsToGitHub(
 
   const result = await res.json();
 
-  // Optionally also save a flattened annotated PDF copy into <dir>/annotated/<filename>
   if (flattenedPdfBytes) {
-    const annotatedPath = joinPath(dir, 'annotated', payload.fileName);
-    const annPdfSha = await getExistingFileSha(config, annotatedPath);
-    await fetch(
-      `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${annotatedPath}`,
-      {
-        method: 'PUT',
-        headers: buildHeaders(config.token, { 'Content-Type': 'application/json' }),
-        body: JSON.stringify({
-          message: `Export annotated PDF: ${payload.fileName}`,
-          content: uint8ToBase64(flattenedPdfBytes),
-          branch,
-          ...(annPdfSha ? { sha: annPdfSha } : {}),
-        }),
-      }
-    );
+    const annotatedPath = joinPath(TARGET_REPO.directory, 'annotated', payload.fileName);
+    const annPdfSha = await getExistingFileSha(annotatedPath);
+    await fetch(`${WORKER_URL}/contents`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        path: annotatedPath,
+        message: `Export annotated PDF: ${payload.fileName}`,
+        content: uint8ToBase64(flattenedPdfBytes),
+        ...(annPdfSha ? { sha: annPdfSha } : {}),
+      }),
+    });
   }
 
   return { sha: result.content?.sha || '' };
 }
 
 export async function deletePdfFromGitHub(
-  config: GitHubConfig,
+  _config: GitHubConfig,
   item: PdfDocumentItem
 ): Promise<void> {
-  if (!config.token.trim()) {
-    throw new Error('TOKEN_REQUIRED');
-  }
-  const branch = config.branch || 'main';
-  const url = `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${item.path}`;
-  const res = await fetch(url, {
+  const res = await fetch(`${WORKER_URL}/contents`, {
     method: 'DELETE',
-    headers: buildHeaders(config.token, { 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      path: item.path,
       message: `Delete PDF: ${item.name}`,
       sha: item.sha,
-      branch,
     }),
   });
   if (!res.ok) {
@@ -376,22 +291,17 @@ export async function deletePdfFromGitHub(
     throw new Error(err.message || `Gagal menghapus PDF (${res.status})`);
   }
 
-  // Clean up sidecar annotation if it exists
-  const dir = normalizeDir(config.directory);
-  const annPath = joinPath(dir, '.annotations', `${item.name}.json`);
-  const annSha = item.annotationFileSha || (await getExistingFileSha(config, annPath));
+  const annPath = joinPath(TARGET_REPO.directory, '.annotations', `${item.name}.json`);
+  const annSha = item.annotationFileSha || (await getExistingFileSha(annPath));
   if (annSha) {
-    await fetch(
-      `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${annPath}`,
-      {
-        method: 'DELETE',
-        headers: buildHeaders(config.token, { 'Content-Type': 'application/json' }),
-        body: JSON.stringify({
-          message: `Delete annotations for ${item.name}`,
-          sha: annSha,
-          branch,
-        }),
-      }
-    );
+    await fetch(`${WORKER_URL}/contents`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        path: annPath,
+        message: `Delete annotations for ${item.name}`,
+        sha: annSha,
+      }),
+    });
   }
 }

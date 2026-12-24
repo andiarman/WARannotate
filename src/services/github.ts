@@ -7,7 +7,10 @@ export const TARGET_REPO = {
   directory: 'pdfs',
 } as const;
 
-export const WORKER_URL = 'https://warannotate-proxy.vaultman.workers.dev';
+export const WORKER_URL =
+  typeof window !== 'undefined' && window.location.hostname.endsWith('.pages.dev')
+    ? '/api'
+    : 'https://warannotate.pages.dev/api';
 
 function joinPath(...parts: string[]): string {
   return parts

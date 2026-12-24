@@ -284,15 +284,15 @@ export function App() {
               <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
               <div className="text-xs">
                 <p className="font-semibold text-amber-200">
-                  Worker Cloudflare belum memiliki Secret <code className="text-amber-100">GITHUB_TOKEN</code>
+                  Cloudflare Pages belum memiliki Secret <code className="text-amber-100">GITHUB_TOKEN</code>
                 </p>
                 <p className="text-slate-400 mt-0.5">
-                  Tambahkan Secret <code className="text-slate-200">GITHUB_TOKEN</code> (Fine-grained PAT untuk <code className="text-slate-200">andiarman/WARannotate</code>) di Cloudflare Dashboard Worker <strong className="text-slate-200">warannotate-proxy</strong> agar upload & simpan berjalan otomatis dari browser mana saja.
+                  Tambahkan Secret <code className="text-slate-200">GITHUB_TOKEN</code> (Fine-grained PAT untuk <code className="text-slate-200">andiarman/WARannotate</code>) di Cloudflare Pages <strong className="text-slate-200">warannotate</strong> agar upload & simpan berjalan otomatis dari browser mana saja.
                 </p>
               </div>
             </div>
             <a
-              href="https://dash.cloudflare.com/12088c5c8bf3b0b6e82850bf654516a9/workers/services/view/warannotate-proxy/production/settings"
+              href="https://dash.cloudflare.com/12088c5c8bf3b0b6e82850bf654516a9/pages/view/warannotate/settings/environment-variables"
               target="_blank"
               rel="noreferrer"
               className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-xs font-semibold text-white transition"

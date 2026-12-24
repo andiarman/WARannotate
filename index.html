@@ -786,14 +786,19 @@
       document.getElementById('dashboardView').classList.add('hidden');
       document.getElementById('viewer3dView').classList.remove('hidden');
       document.getElementById('active3dTitle').textContent = item.name;
-      document.getElementById('loading3dOverlay').style.display = 'flex';
-      document.getElementById('loading3dOverlay').textContent = 'Memuat engine 3D & model...';
+      const loadingEl = document.getElementById('loading3dOverlay');
+      loadingEl.style.display = 'flex';
+      loadingEl.textContent = 'Mengunduh file 3D dari GitHub...';
 
       const [{ THREE, OrbitControls, GLTFLoader, OBJLoader, STLLoader, ColladaLoader }, rawRes, annRes] = await Promise.all([
         ensureThree(),
         fetch(`${API_BASE}/raw?path=${encodeURIComponent(item.path)}`),
         fetch(`${API_BASE}/contents?path=${encodeURIComponent('pdfs/.annotations/' + item.name + '.json')}`)
       ]);
+      if (!rawRes.ok) {
+        loadingEl.textContent = `Gagal mengunduh file (${rawRes.status})`;
+        return;
+      }
 
       const buf = await rawRes.arrayBuffer();
       ann3d = [];
@@ -1359,14 +1364,19 @@
       document.getElementById('dashboardView').classList.add('hidden');
       document.getElementById('viewer3dView').classList.remove('hidden');
       document.getElementById('active3dTitle').textContent = item.name;
-      document.getElementById('loading3dOverlay').style.display = 'flex';
-      document.getElementById('loading3dOverlay').textContent = 'Memuat engine 3D & model...';
+      const loadingEl = document.getElementById('loading3dOverlay');
+      loadingEl.style.display = 'flex';
+      loadingEl.textContent = 'Mengunduh file 3D dari GitHub...';
 
       const [{ THREE, OrbitControls, GLTFLoader, OBJLoader, STLLoader, ColladaLoader }, rawRes, annRes] = await Promise.all([
         ensureThree(),
         fetch(`${API_BASE}/raw?path=${encodeURIComponent(item.path)}`),
         fetch(`${API_BASE}/contents?path=${encodeURIComponent('pdfs/.annotations/' + item.name + '.json')}`)
       ]);
+      if (!rawRes.ok) {
+        loadingEl.textContent = `Gagal mengunduh file (${rawRes.status})`;
+        return;
+      }
 
       const buf = await rawRes.arrayBuffer();
       ann3d = [];
@@ -2529,14 +2539,19 @@
       document.getElementById('dashboardView').classList.add('hidden');
       document.getElementById('viewer3dView').classList.remove('hidden');
       document.getElementById('active3dTitle').textContent = item.name;
-      document.getElementById('loading3dOverlay').style.display = 'flex';
-      document.getElementById('loading3dOverlay').textContent = 'Memuat engine 3D & model...';
+      const loadingEl = document.getElementById('loading3dOverlay');
+      loadingEl.style.display = 'flex';
+      loadingEl.textContent = 'Mengunduh file 3D dari GitHub...';
 
       const [{ THREE, OrbitControls, GLTFLoader, OBJLoader, STLLoader, ColladaLoader }, rawRes, annRes] = await Promise.all([
         ensureThree(),
         fetch(`${API_BASE}/raw?path=${encodeURIComponent(item.path)}`),
         fetch(`${API_BASE}/contents?path=${encodeURIComponent('pdfs/.annotations/' + item.name + '.json')}`)
       ]);
+      if (!rawRes.ok) {
+        loadingEl.textContent = `Gagal mengunduh file (${rawRes.status})`;
+        return;
+      }
 
       const buf = await rawRes.arrayBuffer();
       ann3d = [];

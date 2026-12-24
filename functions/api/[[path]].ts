@@ -117,14 +117,19 @@ export async function onRequest(context: {
     if (!isSafePdfPath(path)) {
       return jsonResponse({ message: 'Path not allowed' }, 403, request);
     }
-    const ghUrl = `https://api.github.com/repos/${OWNER}/${REPO}/contents/${path}?ref=${BRANCH}`;
-    const res = await fetch(ghUrl, {
-      headers: ghHeaders(env, 'application/vnd.github.raw'),
-    });
+    const rawUrl = `https://raw.githubusercontent.com/${OWNER}/${REPO}/${BRANCH}/${path}`;
+    let res = await fetch(rawUrl, { headers: ghHeaders(env, '*/*') });
+    if (res.status === 401 && env.GITHUB_TOKEN) {
+      res = await fetch(rawUrl, { headers: ghHeaders({}, '*/*') });
+    }
+    const contentType = path.toLowerCase().endsWith('.pdf')
+      ? 'application/pdf'
+      : 'application/octet-stream';
     return new Response(res.body, {
       status: res.status,
       headers: {
-        'Content-Type': res.headers.get('Content-Type') || 'application/pdf',
+        'Content-Type': contentType,
+        'Cache-Control': 'no-store',
         ...corsHeaders(request),
       },
     });

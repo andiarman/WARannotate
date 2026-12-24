@@ -975,7 +975,14 @@
         const maxDim = Math.max(size.x, size.y, size.z) || 1;
         const normScale = 4 / maxDim;
         obj3d.scale.multiplyScalar(normScale);
-        obj3d.position.sub(center.multiplyScalar(normScale));
+        // Sit model bottom (min.y) flush on top of the grid (y = 0)
+        obj3d.position.set(
+          -center.x * normScale,
+          -box.min.y * normScale,
+          -center.z * normScale
+        );
+        controls.target.set(0, (size.y * normScale) / 2, 0);
+        controls.update();
         modelGroup.add(obj3d);
       }
 
@@ -1588,7 +1595,14 @@
         const maxDim = Math.max(size.x, size.y, size.z) || 1;
         const normScale = 4 / maxDim;
         obj3d.scale.multiplyScalar(normScale);
-        obj3d.position.sub(center.multiplyScalar(normScale));
+        // Sit model bottom (min.y) flush on top of the grid (y = 0)
+        obj3d.position.set(
+          -center.x * normScale,
+          -box.min.y * normScale,
+          -center.z * normScale
+        );
+        controls.target.set(0, (size.y * normScale) / 2, 0);
+        controls.update();
         modelGroup.add(obj3d);
       }
 
@@ -2798,7 +2812,14 @@
         const maxDim = Math.max(size.x, size.y, size.z) || 1;
         const normScale = 4 / maxDim;
         obj3d.scale.multiplyScalar(normScale);
-        obj3d.position.sub(center.multiplyScalar(normScale));
+        // Sit model bottom (min.y) flush on top of the grid (y = 0)
+        obj3d.position.set(
+          -center.x * normScale,
+          -box.min.y * normScale,
+          -center.z * normScale
+        );
+        controls.target.set(0, (size.y * normScale) / 2, 0);
+        controls.update();
         modelGroup.add(obj3d);
       }
 

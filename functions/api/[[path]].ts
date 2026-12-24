@@ -125,11 +125,12 @@ export async function onRequest(context: {
     const contentType = path.toLowerCase().endsWith('.pdf')
       ? 'application/pdf'
       : 'application/octet-stream';
+    const hasVersion = Boolean(url.searchParams.get('v'));
     return new Response(res.body, {
       status: res.status,
       headers: {
         'Content-Type': contentType,
-        'Cache-Control': 'no-store',
+        'Cache-Control': hasVersion ? 'public, max-age=86400' : 'no-store',
         ...corsHeaders(request),
       },
     });

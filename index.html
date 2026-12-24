@@ -650,6 +650,63 @@
       };
     });
 
+    function openFileDb() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open('warannotate_cache_v1', 1);
+        req.onupgradeneeded = () => { req.result.createObjectStore('files'); };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    async function getCachedBytes(key) {
+      try {
+        const db = await openFileDb();
+        return await new Promise((resolve) => {
+          const tx = db.transaction('files', 'readonly');
+          const g = tx.objectStore('files').get(key);
+          g.onsuccess = () => resolve(g.result || null);
+          g.onerror = () => resolve(null);
+        });
+      } catch { return null; }
+    }
+    async function setCachedBytes(key, buf) {
+      try {
+        const db = await openFileDb();
+        const tx = db.transaction('files', 'readwrite');
+        tx.objectStore('files').put(buf, key);
+      } catch {}
+    }
+
+    async function fetchRawWithCache(item, onProgress) {
+      const cacheKey = `${item.path}@${item.sha}`;
+      const cached = await getCachedBytes(cacheKey);
+      if (cached) return cached;
+
+      const res = await fetch(`${API_BASE}/raw?path=${encodeURIComponent(item.path)}&v=${encodeURIComponent(item.sha || '')}`);
+      if (!res.ok) throw new Error(`Gagal mengunduh file (${res.status})`);
+      const total = Number(res.headers.get('Content-Length')) || item.size || 0;
+      if (!res.body || !total) {
+        const buf = await res.arrayBuffer();
+        setCachedBytes(cacheKey, buf);
+        return buf;
+      }
+      const reader = res.body.getReader();
+      const chunks = [];
+      let received = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.byteLength;
+        if (onProgress) onProgress(received, total);
+      }
+      const out = new Uint8Array(received);
+      let pos = 0;
+      for (const c of chunks) { out.set(c, pos); pos += c.byteLength; }
+      setCachedBytes(cacheKey, out.buffer);
+      return out.buffer;
+    }
+
     async function ensureThree() {
       if (THREE_MOD) return THREE_MOD;
       const [THREE, { OrbitControls }, { GLTFLoader }, { OBJLoader }, { STLLoader }, { ColladaLoader }] = await Promise.all([
@@ -910,19 +967,27 @@
       document.getElementById('active3dTitle').textContent = item.name;
       const loadingEl = document.getElementById('loading3dOverlay');
       loadingEl.style.display = 'flex';
-      loadingEl.textContent = 'Mengunduh file 3D dari GitHub...';
+      loadingEl.textContent = 'Memeriksa cache & mengunduh model 3D...';
 
-      const [{ THREE, OrbitControls, GLTFLoader, OBJLoader, STLLoader, ColladaLoader }, rawRes, annRes] = await Promise.all([
-        ensureThree(),
-        fetch(`${API_BASE}/raw?path=${encodeURIComponent(item.path)}`),
-        fetch(`${API_BASE}/contents?path=${encodeURIComponent('pdfs/.annotations/' + item.name + '.json')}`)
-      ]);
-      if (!rawRes.ok) {
-        loadingEl.textContent = `Gagal mengunduh file (${rawRes.status})`;
+      let buf;
+      let threeMods;
+      let annRes;
+      try {
+        [threeMods, buf, annRes] = await Promise.all([
+          ensureThree(),
+          fetchRawWithCache(item, (loaded, total) => {
+            const mbDone = (loaded / 1048576).toFixed(1);
+            const mbTot = (total / 1048576).toFixed(1);
+            const pct = Math.min(100, Math.round((loaded / total) * 100));
+            loadingEl.textContent = `Mengunduh ${item.name}... ${mbDone}/${mbTot} MB (${pct}%)`;
+          }),
+          fetch(`${API_BASE}/contents?path=${encodeURIComponent('pdfs/.annotations/' + item.name + '.json')}`)
+        ]);
+      } catch (err) {
+        loadingEl.textContent = err.message || 'Gagal mengunduh file 3D';
         return;
       }
-
-      const buf = await rawRes.arrayBuffer();
+      const { THREE, OrbitControls, GLTFLoader, OBJLoader, STLLoader, ColladaLoader } = threeMods;
       ann3d = [];
       ann3dSha = item.annotationSha || null;
       if (annRes.ok) {
@@ -971,9 +1036,15 @@
           return fallback || [0.85, 0.87, 0.9];
         };
 
+        const defCache = new Map();
         const buildDef = (defIdx, depth, inheritColor) => {
           const d = skp.defs[defIdx];
           if (!d || depth > 48) return null;
+          const colorKey = inheritColor ? inheritColor.map(v => Math.round(v * 255)).join(',') : 'def';
+          const cKey = `${defIdx}:${colorKey}`;
+          if (defCache.has(cKey)) {
+            return defCache.get(cKey).clone();
+          }
           const grp = new THREE.Group();
 
           const faces = (d.faces || []).filter(f => {
@@ -1051,7 +1122,8 @@
             }
             grp.add(child);
           }
-          return grp;
+          defCache.set(cKey, grp);
+          return grp.clone();
         };
 
         const root = buildDef(skp.root, 0, [0.85, 0.87, 0.9]) || new THREE.Group();
@@ -1414,6 +1486,63 @@
       };
     });
 
+    function openFileDb() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open('warannotate_cache_v1', 1);
+        req.onupgradeneeded = () => { req.result.createObjectStore('files'); };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    async function getCachedBytes(key) {
+      try {
+        const db = await openFileDb();
+        return await new Promise((resolve) => {
+          const tx = db.transaction('files', 'readonly');
+          const g = tx.objectStore('files').get(key);
+          g.onsuccess = () => resolve(g.result || null);
+          g.onerror = () => resolve(null);
+        });
+      } catch { return null; }
+    }
+    async function setCachedBytes(key, buf) {
+      try {
+        const db = await openFileDb();
+        const tx = db.transaction('files', 'readwrite');
+        tx.objectStore('files').put(buf, key);
+      } catch {}
+    }
+
+    async function fetchRawWithCache(item, onProgress) {
+      const cacheKey = `${item.path}@${item.sha}`;
+      const cached = await getCachedBytes(cacheKey);
+      if (cached) return cached;
+
+      const res = await fetch(`${API_BASE}/raw?path=${encodeURIComponent(item.path)}&v=${encodeURIComponent(item.sha || '')}`);
+      if (!res.ok) throw new Error(`Gagal mengunduh file (${res.status})`);
+      const total = Number(res.headers.get('Content-Length')) || item.size || 0;
+      if (!res.body || !total) {
+        const buf = await res.arrayBuffer();
+        setCachedBytes(cacheKey, buf);
+        return buf;
+      }
+      const reader = res.body.getReader();
+      const chunks = [];
+      let received = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.byteLength;
+        if (onProgress) onProgress(received, total);
+      }
+      const out = new Uint8Array(received);
+      let pos = 0;
+      for (const c of chunks) { out.set(c, pos); pos += c.byteLength; }
+      setCachedBytes(cacheKey, out.buffer);
+      return out.buffer;
+    }
+
     async function ensureThree() {
       if (THREE_MOD) return THREE_MOD;
       const [THREE, { OrbitControls }, { GLTFLoader }, { OBJLoader }, { STLLoader }, { ColladaLoader }] = await Promise.all([
@@ -1674,19 +1803,27 @@
       document.getElementById('active3dTitle').textContent = item.name;
       const loadingEl = document.getElementById('loading3dOverlay');
       loadingEl.style.display = 'flex';
-      loadingEl.textContent = 'Mengunduh file 3D dari GitHub...';
+      loadingEl.textContent = 'Memeriksa cache & mengunduh model 3D...';
 
-      const [{ THREE, OrbitControls, GLTFLoader, OBJLoader, STLLoader, ColladaLoader }, rawRes, annRes] = await Promise.all([
-        ensureThree(),
-        fetch(`${API_BASE}/raw?path=${encodeURIComponent(item.path)}`),
-        fetch(`${API_BASE}/contents?path=${encodeURIComponent('pdfs/.annotations/' + item.name + '.json')}`)
-      ]);
-      if (!rawRes.ok) {
-        loadingEl.textContent = `Gagal mengunduh file (${rawRes.status})`;
+      let buf;
+      let threeMods;
+      let annRes;
+      try {
+        [threeMods, buf, annRes] = await Promise.all([
+          ensureThree(),
+          fetchRawWithCache(item, (loaded, total) => {
+            const mbDone = (loaded / 1048576).toFixed(1);
+            const mbTot = (total / 1048576).toFixed(1);
+            const pct = Math.min(100, Math.round((loaded / total) * 100));
+            loadingEl.textContent = `Mengunduh ${item.name}... ${mbDone}/${mbTot} MB (${pct}%)`;
+          }),
+          fetch(`${API_BASE}/contents?path=${encodeURIComponent('pdfs/.annotations/' + item.name + '.json')}`)
+        ]);
+      } catch (err) {
+        loadingEl.textContent = err.message || 'Gagal mengunduh file 3D';
         return;
       }
-
-      const buf = await rawRes.arrayBuffer();
+      const { THREE, OrbitControls, GLTFLoader, OBJLoader, STLLoader, ColladaLoader } = threeMods;
       ann3d = [];
       ann3dSha = item.annotationSha || null;
       if (annRes.ok) {
@@ -1735,9 +1872,15 @@
           return fallback || [0.85, 0.87, 0.9];
         };
 
+        const defCache = new Map();
         const buildDef = (defIdx, depth, inheritColor) => {
           const d = skp.defs[defIdx];
           if (!d || depth > 48) return null;
+          const colorKey = inheritColor ? inheritColor.map(v => Math.round(v * 255)).join(',') : 'def';
+          const cKey = `${defIdx}:${colorKey}`;
+          if (defCache.has(cKey)) {
+            return defCache.get(cKey).clone();
+          }
           const grp = new THREE.Group();
 
           const faces = (d.faces || []).filter(f => {
@@ -1815,7 +1958,8 @@
             }
             grp.add(child);
           }
-          return grp;
+          defCache.set(cKey, grp);
+          return grp.clone();
         };
 
         const root = buildDef(skp.root, 0, [0.85, 0.87, 0.9]) || new THREE.Group();
@@ -2836,6 +2980,63 @@
       };
     });
 
+    function openFileDb() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open('warannotate_cache_v1', 1);
+        req.onupgradeneeded = () => { req.result.createObjectStore('files'); };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    async function getCachedBytes(key) {
+      try {
+        const db = await openFileDb();
+        return await new Promise((resolve) => {
+          const tx = db.transaction('files', 'readonly');
+          const g = tx.objectStore('files').get(key);
+          g.onsuccess = () => resolve(g.result || null);
+          g.onerror = () => resolve(null);
+        });
+      } catch { return null; }
+    }
+    async function setCachedBytes(key, buf) {
+      try {
+        const db = await openFileDb();
+        const tx = db.transaction('files', 'readwrite');
+        tx.objectStore('files').put(buf, key);
+      } catch {}
+    }
+
+    async function fetchRawWithCache(item, onProgress) {
+      const cacheKey = `${item.path}@${item.sha}`;
+      const cached = await getCachedBytes(cacheKey);
+      if (cached) return cached;
+
+      const res = await fetch(`${API_BASE}/raw?path=${encodeURIComponent(item.path)}&v=${encodeURIComponent(item.sha || '')}`);
+      if (!res.ok) throw new Error(`Gagal mengunduh file (${res.status})`);
+      const total = Number(res.headers.get('Content-Length')) || item.size || 0;
+      if (!res.body || !total) {
+        const buf = await res.arrayBuffer();
+        setCachedBytes(cacheKey, buf);
+        return buf;
+      }
+      const reader = res.body.getReader();
+      const chunks = [];
+      let received = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.byteLength;
+        if (onProgress) onProgress(received, total);
+      }
+      const out = new Uint8Array(received);
+      let pos = 0;
+      for (const c of chunks) { out.set(c, pos); pos += c.byteLength; }
+      setCachedBytes(cacheKey, out.buffer);
+      return out.buffer;
+    }
+
     async function ensureThree() {
       if (THREE_MOD) return THREE_MOD;
       const [THREE, { OrbitControls }, { GLTFLoader }, { OBJLoader }, { STLLoader }, { ColladaLoader }] = await Promise.all([
@@ -3096,19 +3297,27 @@
       document.getElementById('active3dTitle').textContent = item.name;
       const loadingEl = document.getElementById('loading3dOverlay');
       loadingEl.style.display = 'flex';
-      loadingEl.textContent = 'Mengunduh file 3D dari GitHub...';
+      loadingEl.textContent = 'Memeriksa cache & mengunduh model 3D...';
 
-      const [{ THREE, OrbitControls, GLTFLoader, OBJLoader, STLLoader, ColladaLoader }, rawRes, annRes] = await Promise.all([
-        ensureThree(),
-        fetch(`${API_BASE}/raw?path=${encodeURIComponent(item.path)}`),
-        fetch(`${API_BASE}/contents?path=${encodeURIComponent('pdfs/.annotations/' + item.name + '.json')}`)
-      ]);
-      if (!rawRes.ok) {
-        loadingEl.textContent = `Gagal mengunduh file (${rawRes.status})`;
+      let buf;
+      let threeMods;
+      let annRes;
+      try {
+        [threeMods, buf, annRes] = await Promise.all([
+          ensureThree(),
+          fetchRawWithCache(item, (loaded, total) => {
+            const mbDone = (loaded / 1048576).toFixed(1);
+            const mbTot = (total / 1048576).toFixed(1);
+            const pct = Math.min(100, Math.round((loaded / total) * 100));
+            loadingEl.textContent = `Mengunduh ${item.name}... ${mbDone}/${mbTot} MB (${pct}%)`;
+          }),
+          fetch(`${API_BASE}/contents?path=${encodeURIComponent('pdfs/.annotations/' + item.name + '.json')}`)
+        ]);
+      } catch (err) {
+        loadingEl.textContent = err.message || 'Gagal mengunduh file 3D';
         return;
       }
-
-      const buf = await rawRes.arrayBuffer();
+      const { THREE, OrbitControls, GLTFLoader, OBJLoader, STLLoader, ColladaLoader } = threeMods;
       ann3d = [];
       ann3dSha = item.annotationSha || null;
       if (annRes.ok) {
@@ -3157,9 +3366,15 @@
           return fallback || [0.85, 0.87, 0.9];
         };
 
+        const defCache = new Map();
         const buildDef = (defIdx, depth, inheritColor) => {
           const d = skp.defs[defIdx];
           if (!d || depth > 48) return null;
+          const colorKey = inheritColor ? inheritColor.map(v => Math.round(v * 255)).join(',') : 'def';
+          const cKey = `${defIdx}:${colorKey}`;
+          if (defCache.has(cKey)) {
+            return defCache.get(cKey).clone();
+          }
           const grp = new THREE.Group();
 
           const faces = (d.faces || []).filter(f => {
@@ -3237,7 +3452,8 @@
             }
             grp.add(child);
           }
-          return grp;
+          defCache.set(cKey, grp);
+          return grp.clone();
         };
 
         const root = buildDef(skp.root, 0, [0.85, 0.87, 0.9]) || new THREE.Group();

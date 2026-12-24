@@ -46,18 +46,27 @@
     .banner-err { background: rgba(244,63,94,.12); border: 1px solid rgba(244,63,94,.35); color: #fecdd3; }
 
     #annotatorView { display: flex; flex-direction: column; height: 100vh; }
-    .toolbar { background: #0f172a; border-bottom: 1px solid var(--border); padding: 8px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; overflow-x: auto; }
-    .tool-group { display: flex; align-items: center; gap: 4px; }
-    .tool-btn { padding: 6px 10px; border-radius: 8px; border: none; background: transparent; color: #cbd5e1; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+    .toolbar { background: rgba(15,23,42,.92); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); padding: 8px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .tool-group { display: flex; align-items: center; gap: 5px; }
+    .tool-btn { min-height: 34px; padding: 6px 11px; border-radius: 10px; border: none; background: transparent; color: #cbd5e1; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: .12s; }
     .tool-btn:hover { background: #1e293b; color: #fff; }
-    .tool-btn.active { background: var(--accent); color: #fff; }
-    .color-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+    .tool-btn.active { background: var(--accent); color: #fff; box-shadow: 0 2px 10px rgba(79,70,229,.35); }
+    .color-dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; transition: transform .12s; }
     .color-dot.active { border-color: #fff; transform: scale(1.2); }
-    .workspace { display: flex; flex: 1; min-height: 0; }
+    .workspace { position: relative; display: flex; flex: 1; min-height: 0; }
     .pages-area { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 20px; background: #020617; }
     .page-wrap { position: relative; margin: 0 auto 20px; background: #fff; box-shadow: 0 20px 45px rgba(0,0,0,.6); border-radius: 2px; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
     .page-wrap svg { position: absolute; inset: 0; z-index: 10; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-    .sidebar { width: 300px; background: #0f172a; border-left: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; }
+    .sidebar { width: 300px; background: rgba(15,23,42,.95); backdrop-filter: blur(14px); border-left: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; z-index: 40; }
+    .sidebar.collapsed { display: none; }
+    @media (max-width: 1024px) {
+      .sidebar { position: fixed; right: 0; top: 98px; bottom: 0; width: 300px; max-width: 85vw; box-shadow: -12px 0 36px rgba(0,0,0,.65); }
+    }
+    /* ProCraft-inspired left-edge floating thumb dock for iPad/tablet */
+    .procraft-dock { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); z-index: 35; background: rgba(15,23,42,.82); backdrop-filter: blur(14px); border: 1px solid rgba(148,163,184,.22); border-radius: 16px; padding: 10px 7px; display: flex; flex-direction: column; align-items: center; gap: 10px; box-shadow: 0 12px 30px rgba(0,0,0,.45); }
+    .procraft-dock input[type="range"] { writing-mode: vertical-lr; direction: rtl; height: 92px; width: 22px; accent-color: #6366f1; cursor: pointer; }
+    .procraft-dock button { width: 34px; height: 34px; border-radius: 10px; border: 1px solid rgba(148,163,184,.2); background: rgba(30,41,59,.85); color: #e2e8f0; font-size: 14px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+    .procraft-dock button:active { transform: scale(.92); background: var(--accent); }
     .sidebar-head { padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
     .sidebar-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
     .ann-card { background: rgba(30,41,59,.55); border: 1px solid var(--border); border-radius: 10px; padding: 10px; cursor: pointer; font-size: 12px; }
@@ -135,7 +144,8 @@
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <button id="autosaveBtn" class="btn" onclick="toggleAutosave()" title="Aktifkan/nonaktifkan simpan otomatis ke GitHub" style="border-color:rgba(16,185,129,.4);color:#6ee7b7;">Autosave: ON</button>
         <span id="saveMsg" style="font-size:12px;color:#6ee7b7;"></span>
-        <button class="btn" onclick="exportPdf()">Export PDF (Rust WASM)</button>
+        <button class="btn" onclick="toggleSidebar('pdf')" title="Buka/tutup panel anotasi (layar penuh untuk iPad/tablet)">Panel</button>
+        <button class="btn" onclick="exportPdf()">Export PDF</button>
         <button class="btn btn-primary" onclick="saveAnnotations(true)">Simpan ke GitHub</button>
       </div>
     </header>
@@ -186,8 +196,14 @@
     </div>
 
     <div class="workspace">
+      <div class="procraft-dock" title="ProCraft Tablet Dock: Ukuran & Undo/Redo Cepat">
+        <span style="font-size:10px;color:#94a3b8;font-weight:700;">SIZE</span>
+        <input id="pdfSizeSlider" type="range" min="1" max="10" step="0.5" value="2.5" oninput="syncPdfStroke(this.value)" />
+        <button onclick="undo()" title="Undo (2-jari tap)">↶</button>
+        <button onclick="redo()" title="Redo (3-jari tap)">↷</button>
+      </div>
       <div id="pagesArea" class="pages-area"></div>
-      <aside class="sidebar">
+      <aside id="pdfSidebar" class="sidebar">
         <div style="display:flex;border-bottom:1px solid var(--border);background:#0b1220;">
           <button id="tabAnns" class="tab active" style="flex:1;border-radius:0;padding:10px;" onclick="switchSideTab('anns')">Anotasi (<span id="annCount">0</span>)</button>
           <button id="tabHist" class="tab" style="flex:1;border-radius:0;padding:10px;" onclick="switchSideTab('hist')">Riwayat (<span id="histCount">1</span>)</button>
@@ -234,6 +250,7 @@
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <span id="save3dMsg" style="font-size:12px;color:#6ee7b7;"></span>
+        <button class="btn" onclick="toggleSidebar('3d')" title="Buka/tutup panel anotasi 3D">Panel</button>
         <button class="btn btn-primary" onclick="save3dAnnotations(true)">Simpan ke GitHub</button>
       </div>
     </header>
@@ -261,11 +278,16 @@
     </div>
 
     <div class="workspace">
+      <div class="procraft-dock" title="ProCraft Tablet Dock: Ukuran Pena 3D & Undo">
+        <span style="font-size:10px;color:#94a3b8;font-weight:700;">SIZE</span>
+        <input id="size3dSlider" type="range" min="1" max="6" step="0.5" value="2" oninput="sync3dStroke(this.value)" />
+        <button onclick="undo3d()" title="Undo 3D (2-jari tap)">↶</button>
+      </div>
       <div id="canvas3dWrap" style="position:relative;flex:1;background:#0b1120;overflow:hidden;touch-action:none;">
         <div id="labels3dLayer" style="position:absolute;inset:0;pointer-events:none;overflow:hidden;"></div>
         <div id="loading3dOverlay" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:13px;pointer-events:none;">Memuat Model 3D...</div>
       </div>
-      <aside class="sidebar">
+      <aside id="sidebar3d" class="sidebar">
         <div class="sidebar-head">Anotasi 3D (<span id="ann3dCount">0</span>)</div>
         <div id="editor3dBox" class="editor-box hidden">
           <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -733,7 +755,63 @@
       dispose3d();
       document.getElementById('viewer3dView').classList.add('hidden');
       document.getElementById('dashboardView').classList.remove('hidden');
-      loadDocs();
+      window.toggleSidebar = (mode) => {
+      const el = document.getElementById(mode === '3d' ? 'sidebar3d' : 'pdfSidebar');
+      if (el) el.classList.toggle('collapsed');
+    };
+    window.syncPdfStroke = (val) => {
+      const sel = document.getElementById('strokeSelect');
+      if (sel) {
+        if (!Array.from(sel.options).some(o => o.value === String(val))) {
+          const opt = document.createElement('option');
+          opt.value = String(val); opt.textContent = `${val}px`;
+          sel.appendChild(opt);
+        }
+        sel.value = String(val);
+      }
+    };
+    window.sync3dStroke = (val) => {
+      const sel = document.getElementById('stroke3dSelect');
+      if (sel) {
+        if (!Array.from(sel.options).some(o => o.value === String(val))) {
+          const opt = document.createElement('option');
+          opt.value = String(val); opt.textContent = `${val}x`;
+          sel.appendChild(opt);
+        }
+        sel.value = String(val);
+      }
+    };
+    // Auto-collapse sidebars on iPad/tablet screens for full-canvas ProCraft experience
+    if (window.innerWidth <= 1024) {
+      document.getElementById('pdfSidebar')?.classList.add('collapsed');
+      document.getElementById('sidebar3d')?.classList.add('collapsed');
+    }
+
+    // ProCraft/Procreate 2-finger tap Undo & 3-finger tap Redo on iPad/tablet
+    function attachMultiFingerUndo(el, onUndo, onRedo) {
+      let maxFingers = 0, tStart = 0, moved = false;
+      el.addEventListener('touchstart', (e) => {
+        if (e.touches.length >= 2) {
+          maxFingers = Math.max(maxFingers, e.touches.length);
+          tStart = Date.now();
+          moved = false;
+        }
+      }, { passive: true });
+      el.addEventListener('touchmove', () => { moved = true; }, { passive: true });
+      el.addEventListener('touchend', (e) => {
+        if (e.touches.length === 0 && maxFingers >= 2 && !moved && (Date.now() - tStart) < 320) {
+          if (maxFingers === 2 && onUndo) onUndo();
+          else if (maxFingers >= 3 && onRedo) onRedo();
+          maxFingers = 0;
+        } else if (e.touches.length === 0) {
+          maxFingers = 0;
+        }
+      }, { passive: true });
+    }
+    attachMultiFingerUndo(document.getElementById('pagesArea'), () => undo(), () => redo());
+    attachMultiFingerUndo(document.getElementById('canvas3dWrap'), () => undo3d(), null);
+
+    loadDocs();
     };
 
     window.reset3dCamera = () => {
@@ -1382,6 +1460,62 @@
       render3dAnnotations();
       render3dSidebar();
     }
+
+    window.toggleSidebar = (mode) => {
+      const el = document.getElementById(mode === '3d' ? 'sidebar3d' : 'pdfSidebar');
+      if (el) el.classList.toggle('collapsed');
+    };
+    window.syncPdfStroke = (val) => {
+      const sel = document.getElementById('strokeSelect');
+      if (sel) {
+        if (!Array.from(sel.options).some(o => o.value === String(val))) {
+          const opt = document.createElement('option');
+          opt.value = String(val); opt.textContent = `${val}px`;
+          sel.appendChild(opt);
+        }
+        sel.value = String(val);
+      }
+    };
+    window.sync3dStroke = (val) => {
+      const sel = document.getElementById('stroke3dSelect');
+      if (sel) {
+        if (!Array.from(sel.options).some(o => o.value === String(val))) {
+          const opt = document.createElement('option');
+          opt.value = String(val); opt.textContent = `${val}x`;
+          sel.appendChild(opt);
+        }
+        sel.value = String(val);
+      }
+    };
+    // Auto-collapse sidebars on iPad/tablet screens for full-canvas ProCraft experience
+    if (window.innerWidth <= 1024) {
+      document.getElementById('pdfSidebar')?.classList.add('collapsed');
+      document.getElementById('sidebar3d')?.classList.add('collapsed');
+    }
+
+    // ProCraft/Procreate 2-finger tap Undo & 3-finger tap Redo on iPad/tablet
+    function attachMultiFingerUndo(el, onUndo, onRedo) {
+      let maxFingers = 0, tStart = 0, moved = false;
+      el.addEventListener('touchstart', (e) => {
+        if (e.touches.length >= 2) {
+          maxFingers = Math.max(maxFingers, e.touches.length);
+          tStart = Date.now();
+          moved = false;
+        }
+      }, { passive: true });
+      el.addEventListener('touchmove', () => { moved = true; }, { passive: true });
+      el.addEventListener('touchend', (e) => {
+        if (e.touches.length === 0 && maxFingers >= 2 && !moved && (Date.now() - tStart) < 320) {
+          if (maxFingers === 2 && onUndo) onUndo();
+          else if (maxFingers >= 3 && onRedo) onRedo();
+          maxFingers = 0;
+        } else if (e.touches.length === 0) {
+          maxFingers = 0;
+        }
+      }, { passive: true });
+    }
+    attachMultiFingerUndo(document.getElementById('pagesArea'), () => undo(), () => redo());
+    attachMultiFingerUndo(document.getElementById('canvas3dWrap'), () => undo3d(), null);
 
     loadDocs();
     }
@@ -1569,7 +1703,63 @@
       dispose3d();
       document.getElementById('viewer3dView').classList.add('hidden');
       document.getElementById('dashboardView').classList.remove('hidden');
-      loadDocs();
+      window.toggleSidebar = (mode) => {
+      const el = document.getElementById(mode === '3d' ? 'sidebar3d' : 'pdfSidebar');
+      if (el) el.classList.toggle('collapsed');
+    };
+    window.syncPdfStroke = (val) => {
+      const sel = document.getElementById('strokeSelect');
+      if (sel) {
+        if (!Array.from(sel.options).some(o => o.value === String(val))) {
+          const opt = document.createElement('option');
+          opt.value = String(val); opt.textContent = `${val}px`;
+          sel.appendChild(opt);
+        }
+        sel.value = String(val);
+      }
+    };
+    window.sync3dStroke = (val) => {
+      const sel = document.getElementById('stroke3dSelect');
+      if (sel) {
+        if (!Array.from(sel.options).some(o => o.value === String(val))) {
+          const opt = document.createElement('option');
+          opt.value = String(val); opt.textContent = `${val}x`;
+          sel.appendChild(opt);
+        }
+        sel.value = String(val);
+      }
+    };
+    // Auto-collapse sidebars on iPad/tablet screens for full-canvas ProCraft experience
+    if (window.innerWidth <= 1024) {
+      document.getElementById('pdfSidebar')?.classList.add('collapsed');
+      document.getElementById('sidebar3d')?.classList.add('collapsed');
+    }
+
+    // ProCraft/Procreate 2-finger tap Undo & 3-finger tap Redo on iPad/tablet
+    function attachMultiFingerUndo(el, onUndo, onRedo) {
+      let maxFingers = 0, tStart = 0, moved = false;
+      el.addEventListener('touchstart', (e) => {
+        if (e.touches.length >= 2) {
+          maxFingers = Math.max(maxFingers, e.touches.length);
+          tStart = Date.now();
+          moved = false;
+        }
+      }, { passive: true });
+      el.addEventListener('touchmove', () => { moved = true; }, { passive: true });
+      el.addEventListener('touchend', (e) => {
+        if (e.touches.length === 0 && maxFingers >= 2 && !moved && (Date.now() - tStart) < 320) {
+          if (maxFingers === 2 && onUndo) onUndo();
+          else if (maxFingers >= 3 && onRedo) onRedo();
+          maxFingers = 0;
+        } else if (e.touches.length === 0) {
+          maxFingers = 0;
+        }
+      }, { passive: true });
+    }
+    attachMultiFingerUndo(document.getElementById('pagesArea'), () => undo(), () => redo());
+    attachMultiFingerUndo(document.getElementById('canvas3dWrap'), () => undo3d(), null);
+
+    loadDocs();
     };
 
     window.reset3dCamera = () => {
@@ -2218,6 +2408,62 @@
       render3dAnnotations();
       render3dSidebar();
     }
+
+    window.toggleSidebar = (mode) => {
+      const el = document.getElementById(mode === '3d' ? 'sidebar3d' : 'pdfSidebar');
+      if (el) el.classList.toggle('collapsed');
+    };
+    window.syncPdfStroke = (val) => {
+      const sel = document.getElementById('strokeSelect');
+      if (sel) {
+        if (!Array.from(sel.options).some(o => o.value === String(val))) {
+          const opt = document.createElement('option');
+          opt.value = String(val); opt.textContent = `${val}px`;
+          sel.appendChild(opt);
+        }
+        sel.value = String(val);
+      }
+    };
+    window.sync3dStroke = (val) => {
+      const sel = document.getElementById('stroke3dSelect');
+      if (sel) {
+        if (!Array.from(sel.options).some(o => o.value === String(val))) {
+          const opt = document.createElement('option');
+          opt.value = String(val); opt.textContent = `${val}x`;
+          sel.appendChild(opt);
+        }
+        sel.value = String(val);
+      }
+    };
+    // Auto-collapse sidebars on iPad/tablet screens for full-canvas ProCraft experience
+    if (window.innerWidth <= 1024) {
+      document.getElementById('pdfSidebar')?.classList.add('collapsed');
+      document.getElementById('sidebar3d')?.classList.add('collapsed');
+    }
+
+    // ProCraft/Procreate 2-finger tap Undo & 3-finger tap Redo on iPad/tablet
+    function attachMultiFingerUndo(el, onUndo, onRedo) {
+      let maxFingers = 0, tStart = 0, moved = false;
+      el.addEventListener('touchstart', (e) => {
+        if (e.touches.length >= 2) {
+          maxFingers = Math.max(maxFingers, e.touches.length);
+          tStart = Date.now();
+          moved = false;
+        }
+      }, { passive: true });
+      el.addEventListener('touchmove', () => { moved = true; }, { passive: true });
+      el.addEventListener('touchend', (e) => {
+        if (e.touches.length === 0 && maxFingers >= 2 && !moved && (Date.now() - tStart) < 320) {
+          if (maxFingers === 2 && onUndo) onUndo();
+          else if (maxFingers >= 3 && onRedo) onRedo();
+          maxFingers = 0;
+        } else if (e.touches.length === 0) {
+          maxFingers = 0;
+        }
+      }, { passive: true });
+    }
+    attachMultiFingerUndo(document.getElementById('pagesArea'), () => undo(), () => redo());
+    attachMultiFingerUndo(document.getElementById('canvas3dWrap'), () => undo3d(), null);
 
     loadDocs();
     };
@@ -3063,7 +3309,63 @@
       dispose3d();
       document.getElementById('viewer3dView').classList.add('hidden');
       document.getElementById('dashboardView').classList.remove('hidden');
-      loadDocs();
+      window.toggleSidebar = (mode) => {
+      const el = document.getElementById(mode === '3d' ? 'sidebar3d' : 'pdfSidebar');
+      if (el) el.classList.toggle('collapsed');
+    };
+    window.syncPdfStroke = (val) => {
+      const sel = document.getElementById('strokeSelect');
+      if (sel) {
+        if (!Array.from(sel.options).some(o => o.value === String(val))) {
+          const opt = document.createElement('option');
+          opt.value = String(val); opt.textContent = `${val}px`;
+          sel.appendChild(opt);
+        }
+        sel.value = String(val);
+      }
+    };
+    window.sync3dStroke = (val) => {
+      const sel = document.getElementById('stroke3dSelect');
+      if (sel) {
+        if (!Array.from(sel.options).some(o => o.value === String(val))) {
+          const opt = document.createElement('option');
+          opt.value = String(val); opt.textContent = `${val}x`;
+          sel.appendChild(opt);
+        }
+        sel.value = String(val);
+      }
+    };
+    // Auto-collapse sidebars on iPad/tablet screens for full-canvas ProCraft experience
+    if (window.innerWidth <= 1024) {
+      document.getElementById('pdfSidebar')?.classList.add('collapsed');
+      document.getElementById('sidebar3d')?.classList.add('collapsed');
+    }
+
+    // ProCraft/Procreate 2-finger tap Undo & 3-finger tap Redo on iPad/tablet
+    function attachMultiFingerUndo(el, onUndo, onRedo) {
+      let maxFingers = 0, tStart = 0, moved = false;
+      el.addEventListener('touchstart', (e) => {
+        if (e.touches.length >= 2) {
+          maxFingers = Math.max(maxFingers, e.touches.length);
+          tStart = Date.now();
+          moved = false;
+        }
+      }, { passive: true });
+      el.addEventListener('touchmove', () => { moved = true; }, { passive: true });
+      el.addEventListener('touchend', (e) => {
+        if (e.touches.length === 0 && maxFingers >= 2 && !moved && (Date.now() - tStart) < 320) {
+          if (maxFingers === 2 && onUndo) onUndo();
+          else if (maxFingers >= 3 && onRedo) onRedo();
+          maxFingers = 0;
+        } else if (e.touches.length === 0) {
+          maxFingers = 0;
+        }
+      }, { passive: true });
+    }
+    attachMultiFingerUndo(document.getElementById('pagesArea'), () => undo(), () => redo());
+    attachMultiFingerUndo(document.getElementById('canvas3dWrap'), () => undo3d(), null);
+
+    loadDocs();
     };
 
     window.reset3dCamera = () => {
@@ -3712,6 +4014,62 @@
       render3dAnnotations();
       render3dSidebar();
     }
+
+    window.toggleSidebar = (mode) => {
+      const el = document.getElementById(mode === '3d' ? 'sidebar3d' : 'pdfSidebar');
+      if (el) el.classList.toggle('collapsed');
+    };
+    window.syncPdfStroke = (val) => {
+      const sel = document.getElementById('strokeSelect');
+      if (sel) {
+        if (!Array.from(sel.options).some(o => o.value === String(val))) {
+          const opt = document.createElement('option');
+          opt.value = String(val); opt.textContent = `${val}px`;
+          sel.appendChild(opt);
+        }
+        sel.value = String(val);
+      }
+    };
+    window.sync3dStroke = (val) => {
+      const sel = document.getElementById('stroke3dSelect');
+      if (sel) {
+        if (!Array.from(sel.options).some(o => o.value === String(val))) {
+          const opt = document.createElement('option');
+          opt.value = String(val); opt.textContent = `${val}x`;
+          sel.appendChild(opt);
+        }
+        sel.value = String(val);
+      }
+    };
+    // Auto-collapse sidebars on iPad/tablet screens for full-canvas ProCraft experience
+    if (window.innerWidth <= 1024) {
+      document.getElementById('pdfSidebar')?.classList.add('collapsed');
+      document.getElementById('sidebar3d')?.classList.add('collapsed');
+    }
+
+    // ProCraft/Procreate 2-finger tap Undo & 3-finger tap Redo on iPad/tablet
+    function attachMultiFingerUndo(el, onUndo, onRedo) {
+      let maxFingers = 0, tStart = 0, moved = false;
+      el.addEventListener('touchstart', (e) => {
+        if (e.touches.length >= 2) {
+          maxFingers = Math.max(maxFingers, e.touches.length);
+          tStart = Date.now();
+          moved = false;
+        }
+      }, { passive: true });
+      el.addEventListener('touchmove', () => { moved = true; }, { passive: true });
+      el.addEventListener('touchend', (e) => {
+        if (e.touches.length === 0 && maxFingers >= 2 && !moved && (Date.now() - tStart) < 320) {
+          if (maxFingers === 2 && onUndo) onUndo();
+          else if (maxFingers >= 3 && onRedo) onRedo();
+          maxFingers = 0;
+        } else if (e.touches.length === 0) {
+          maxFingers = 0;
+        }
+      }, { passive: true });
+    }
+    attachMultiFingerUndo(document.getElementById('pagesArea'), () => undo(), () => redo());
+    attachMultiFingerUndo(document.getElementById('canvas3dWrap'), () => undo3d(), null);
 
     loadDocs();
   </script>

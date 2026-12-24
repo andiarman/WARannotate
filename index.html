@@ -108,6 +108,16 @@
         <input id="searchBox" class="search" type="text" placeholder="Cari nama file PDF..." oninput="renderList()" />
       </div>
 
+      <div id="uploadProgressBox" class="hidden" style="background:var(--card);border:1px solid rgba(99,102,241,.4);border-radius:12px;padding:12px 16px;margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:8px;">
+          <span id="uploadProgressLabel" style="font-weight:600;color:#c7d2fe;">Mempersiapkan upload...</span>
+          <span id="uploadProgressPct" style="font-family:monospace;color:#818cf8;font-weight:700;">0%</span>
+        </div>
+        <div style="width:100%;height:7px;background:#1e293b;border-radius:999px;overflow:hidden;">
+          <div id="uploadProgressBar" style="width:0%;height:100%;background:linear-gradient(90deg,#4f46e5,#38bdf8);transition:width .15s ease;"></div>
+        </div>
+      </div>
+
       <div id="docList" class="list">
         <div style="padding:40px;text-align:center;color:#94a3b8;font-size:13px;">Memuat daftar PDF dari GitHub...</div>
       </div>
@@ -333,34 +343,77 @@
       return name.toLowerCase().endsWith('.pdf') || is3dFile(name);
     }
 
+    function setUploadProgress(visible, pct = 0, label = '') {
+      const box = document.getElementById('uploadProgressBox');
+      box.classList.toggle('hidden', !visible);
+      if (visible) {
+        document.getElementById('uploadProgressPct').textContent = `${Math.round(pct)}%`;
+        document.getElementById('uploadProgressBar').style.width = `${Math.min(100, Math.max(0, pct))}%`;
+        if (label) document.getElementById('uploadProgressLabel').textContent = label;
+      }
+    }
+
+    function xhrPutJson(url, bodyObj, onProgress) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('PUT', url);
+        xhr.setRequestHeader('Content-Type', 'application/json');
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable && onProgress) onProgress(ev.loaded, ev.total);
+        };
+        xhr.onload = () => {
+          let data = {};
+          try { data = JSON.parse(xhr.responseText || '{}'); } catch {}
+          if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+          else reject(new Error(data.message || `Upload gagal (${xhr.status})`));
+        };
+        xhr.onerror = () => reject(new Error('Koneksi terputus saat mengunggah ke server.'));
+        xhr.send(JSON.stringify(bodyObj));
+      });
+    }
+
     document.getElementById('fileInput').onchange = async (e) => {
-      const files = e.target.files;
+      const files = Array.from(e.target.files || []);
       if (!files.length) return;
       showErr(null);
+      const uploadBtn = document.querySelector('button[onclick*="fileInput"]');
+      if (uploadBtn) { uploadBtn.disabled = true; uploadBtn.textContent = 'Mengunggah...'; }
       try {
-        for (const f of files) {
+        for (let i = 0; i < files.length; i++) {
+          const f = files[i];
+          const prefix = files.length > 1 ? `[${i + 1}/${files.length}] ` : '';
           if (!isSupportedFile(f.name)) throw new Error(`Format "${f.name}" tidak didukung. Gunakan PDF atau 3D (.skp, .glb, .gltf, .obj, .stl, .dae).`);
+
+          setUploadProgress(true, 10, `${prefix}Membaca ${f.name} (${(f.size / 1024).toFixed(1)} KB)...`);
           const bytes = new Uint8Array(await f.arrayBuffer());
+
+          setUploadProgress(true, 25, `${prefix}Mengodekan & memeriksa GitHub...`);
           const targetPath = `pdfs/${f.name}`;
           let sha;
           const check = await fetch(`${API_BASE}/contents?path=${encodeURIComponent(targetPath)}`);
           if (check.ok) sha = (await check.json()).sha;
-          const res = await fetch(`${API_BASE}/contents`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              path: targetPath,
-              message: `Upload ${is3dFile(f.name) ? '3D' : 'PDF'}: ${f.name}`,
-              content: uint8ToBase64(bytes),
-              ...(sha ? { sha } : {})
-            })
+
+          const b64 = uint8ToBase64(bytes);
+          await xhrPutJson(`${API_BASE}/contents`, {
+            path: targetPath,
+            message: `Upload ${is3dFile(f.name) ? '3D' : 'PDF'}: ${f.name}`,
+            content: b64,
+            ...(sha ? { sha } : {})
+          }, (loaded, total) => {
+            const pct = 30 + (loaded / Math.max(1, total)) * 60;
+            setUploadProgress(true, pct, `${prefix}Mengunggah ${f.name} ke GitHub (${(loaded / 1024).toFixed(0)}/${(total / 1024).toFixed(0)} KB)...`);
           });
-          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || 'Upload gagal');
+
+          setUploadProgress(true, 95, `${prefix}Menyinkronkan daftar file...`);
         }
         await loadDocs();
+        setUploadProgress(true, 100, 'Upload selesai!');
+        setTimeout(() => setUploadProgress(false), 1200);
       } catch (err) {
+        setUploadProgress(false);
         showErr(err.message);
       } finally {
+        if (uploadBtn) { uploadBtn.disabled = false; uploadBtn.textContent = '+ Upload PDF / 3D'; }
         e.target.value = '';
       }
     };
@@ -849,9 +902,18 @@
 
       let obj3d = null;
       if (lower.endsWith('.skp')) {
-        document.getElementById('loading3dOverlay').textContent = 'Membaca file SketchUp (.skp)...';
+        const loadingEl = document.getElementById('loading3dOverlay');
+        loadingEl.textContent = 'Membaca file SketchUp (.skp)...';
         const { readSkp } = await import('./skp/read.js');
-        const skp = await readSkp(new Uint8Array(buf));
+        const skp = await readSkp(new Uint8Array(buf), {
+          onProgress: (info) => {
+            if (info && info.total) {
+              const pct = Math.round((info.done / info.total) * 100);
+              loadingEl.textContent = `Memproses SketchUp (${info.stage || 'geometry'}): ${pct}%`;
+            }
+          }
+        });
+        loadingEl.textContent = 'Menyusun mesh 3D...';
         obj3d = buildThreeFromSkp(skp);
       } else if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
         const gltf = await new GLTFLoader().parseAsync(buf, '');
@@ -1413,9 +1475,18 @@
 
       let obj3d = null;
       if (lower.endsWith('.skp')) {
-        document.getElementById('loading3dOverlay').textContent = 'Membaca file SketchUp (.skp)...';
+        const loadingEl = document.getElementById('loading3dOverlay');
+        loadingEl.textContent = 'Membaca file SketchUp (.skp)...';
         const { readSkp } = await import('./skp/read.js');
-        const skp = await readSkp(new Uint8Array(buf));
+        const skp = await readSkp(new Uint8Array(buf), {
+          onProgress: (info) => {
+            if (info && info.total) {
+              const pct = Math.round((info.done / info.total) * 100);
+              loadingEl.textContent = `Memproses SketchUp (${info.stage || 'geometry'}): ${pct}%`;
+            }
+          }
+        });
+        loadingEl.textContent = 'Menyusun mesh 3D...';
         obj3d = buildThreeFromSkp(skp);
       } else if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
         const gltf = await new GLTFLoader().parseAsync(buf, '');
@@ -2574,9 +2645,18 @@
 
       let obj3d = null;
       if (lower.endsWith('.skp')) {
-        document.getElementById('loading3dOverlay').textContent = 'Membaca file SketchUp (.skp)...';
+        const loadingEl = document.getElementById('loading3dOverlay');
+        loadingEl.textContent = 'Membaca file SketchUp (.skp)...';
         const { readSkp } = await import('./skp/read.js');
-        const skp = await readSkp(new Uint8Array(buf));
+        const skp = await readSkp(new Uint8Array(buf), {
+          onProgress: (info) => {
+            if (info && info.total) {
+              const pct = Math.round((info.done / info.total) * 100);
+              loadingEl.textContent = `Memproses SketchUp (${info.stage || 'geometry'}): ${pct}%`;
+            }
+          }
+        });
+        loadingEl.textContent = 'Menyusun mesh 3D...';
         obj3d = buildThreeFromSkp(skp);
       } else if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
         const gltf = await new GLTFLoader().parseAsync(buf, '');

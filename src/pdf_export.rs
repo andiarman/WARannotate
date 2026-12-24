@@ -257,6 +257,51 @@ pub fn export_annotated_pdf(
                         }
                     }
                 }
+                "arc" => {
+                    if let Some(pts) = &ann.points {
+                        if pts.len() >= 3 {
+                            let (ax, ay) = (pts[0].x * pw, ph - pts[0].y * ph);
+                            let (bx, by) = (pts[1].x * pw, ph - pts[1].y * ph);
+                            let (cx_p, cy_p) = (pts[2].x * pw, ph - pts[2].y * ph);
+                            let d = 2.0 * (ax * (by - cy_p) + bx * (cy_p - ay) + cx_p * (ay - by));
+                            let _ = write!(ops, "q {r:.3} {g:.3} {b:.3} RG {sw:.2} w 1 J 1 j ");
+                            if d.abs() < 1e-6 {
+                                let _ = write!(ops, "{ax:.2} {ay:.2} m {cx_p:.2} {cy_p:.2} l S Q\n");
+                            } else {
+                                let a2 = ax * ax + ay * ay;
+                                let b2 = bx * bx + by * by;
+                                let c2 = cx_p * cx_p + cy_p * cy_p;
+                                let cx = (a2 * (by - cy_p) + b2 * (cy_p - ay) + c2 * (ay - by)) / d;
+                                let cy = (a2 * (cx_p - bx) + b2 * (ax - cx_p) + c2 * (bx - ax)) / d;
+                                let rad = (ax - cx).hypot(ay - cy);
+                                let a0 = (ay - cy).atan2(ax - cx);
+                                let am = (by - cy).atan2(bx - cx);
+                                let a1 = (cy_p - cy).atan2(cx_p - cx);
+                                let tau = std::f64::consts::TAU;
+                                let norm = |mut v: f64| {
+                                    v %= tau;
+                                    if v < 0.0 { v += tau; }
+                                    v
+                                };
+                                let dm = norm(am - a0);
+                                let d1 = norm(a1 - a0);
+                                let sweep = if dm <= d1 { d1 } else { d1 - tau };
+                                let steps = 28usize;
+                                for i in 0..=steps {
+                                    let ang = a0 + sweep * (i as f64 / steps as f64);
+                                    let px = cx + rad * ang.cos();
+                                    let py = cy + rad * ang.sin();
+                                    if i == 0 {
+                                        let _ = write!(ops, "{px:.2} {py:.2} m ");
+                                    } else {
+                                        let _ = write!(ops, "{px:.2} {py:.2} l ");
+                                    }
+                                }
+                                ops.push_str("S Q\n");
+                            }
+                        }
+                    }
+                }
                 "freecloud" => {
                     if let Some(pts) = &ann.points {
                         if pts.len() >= 2 {

@@ -57,14 +57,18 @@
     .banner-err { background: rgba(255,69,58,.12); border: 1px solid rgba(255,69,58,.35); color: #ff6961; }
 
     #annotatorView { display: flex; flex-direction: column; height: 100vh; }
-    .toolbar { background: var(--bar); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid var(--border); min-height: 52px; padding: 6px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-    .tool-group { display: flex; align-items: center; gap: 6px; }
-    .tool-cluster { display: flex; align-items: center; gap: 2px; padding: 3px 6px; border-radius: 12px; background: rgba(128,128,128,.08); border: 1px solid var(--border); }
+    .toolbar { background: var(--bar); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid var(--border); padding: 6px 14px; display: flex; flex-direction: column; gap: 6px; }
+    .tool-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
+    .tool-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .tool-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 3px 6px; border-radius: 10px; background: rgba(128,128,128,.08); border: 1px solid var(--border); }
     .cluster-lbl { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 0 5px 0 3px; border-right: 1px solid var(--border); margin-right: 2px; user-select: none; }
-    .tool-btn { min-height: 32px; padding: 5px 9px; border-radius: 8px; border: none; background: transparent; color: var(--glyph); font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: .12s; display: inline-flex; align-items: center; gap: 5px; }
-    .tool-btn svg { width: 15px; height: 15px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
+    .tool-btn { min-height: 30px; padding: 4px 8px; border-radius: 7px; border: none; background: transparent; color: var(--glyph); font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: .12s; display: inline-flex; align-items: center; gap: 4px; }
+    .tool-btn svg { width: 14px; height: 14px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
     .tool-btn:hover { background: rgba(128,128,128,.16); color: var(--text); }
     .tool-btn.active { background: var(--accent); color: #fff; }
+    .find-box { display: inline-flex; align-items: center; gap: 4px; background: var(--disc); border: 1px solid var(--border); border-radius: 8px; padding: 2px 6px; }
+    .find-box input { background: transparent; border: none; color: var(--text); font-size: 11px; width: 105px; outline: none; }
+    .find-box span { font-size: 10px; color: var(--muted); white-space: nowrap; }
     .bottom-bar { background: var(--bar); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-top: 1px solid var(--border); min-height: 40px; padding: 4px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--glyph); z-index: 45; flex-wrap: wrap; }
     .bottom-group { display: flex; align-items: center; gap: 6px; }
     .page-nav-btn { min-width: 28px; height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--disc); color: var(--text); font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
@@ -162,11 +166,14 @@
     </header>
 
     <div class="toolbar">
-      <div class="tool-group" id="toolButtons">
+      <div class="tool-row" id="toolButtons">
         <div class="tool-cluster">
           <span class="cluster-lbl">Pilih</span>
           <button class="tool-btn" data-tool="select" title="Pilih & Edit (Esc)">
             <svg viewBox="0 0 24 24"><path d="M5 3l14 9-7 2-3 7z"/></svg><span>Pilih</span>
+          </button>
+          <button class="tool-btn" data-tool="lasso" title="Lasso Select (Lingkari beberapa anotasi sekaligus)">
+            <svg viewBox="0 0 24 24"><path d="M7 22a5 5 0 0 1-2-4c0-4 4-8 9-8s7 3 7 6-3 5-7 5c-2.5 0-4.5-1-5.5-2.5"/><path d="M5 18l-2 4"/></svg><span>Lasso</span>
           </button>
         </div>
 
@@ -192,6 +199,9 @@
           </button>
           <button class="tool-btn" data-tool="arrow" title="Panah">
             <svg viewBox="0 0 24 24"><line x1="5" y1="19" x2="19" y2="5"/><polyline points="9 5 19 5 19 15"/></svg><span>Panah</span>
+          </button>
+          <button class="tool-btn" data-tool="arc" title="Busur / Arc 3-Titik (Klik awal, lengkung tengah, akhir)">
+            <svg viewBox="0 0 24 24"><path d="M4 18A12 12 0 0 1 20 6"/><circle cx="4" cy="18" r="1.5"/><circle cx="10" cy="8" r="1.5"/><circle cx="20" cy="6" r="1.5"/></svg><span>Busur</span>
           </button>
           <button class="tool-btn" data-tool="polyline" title="Polyline (Klik titik-titik, Double-klik / Enter selesai)">
             <svg viewBox="0 0 24 24"><polyline points="3 17 9 7 15 14 21 5"/><circle cx="3" cy="17" r="1.5"/><circle cx="9" cy="7" r="1.5"/><circle cx="15" cy="14" r="1.5"/><circle cx="21" cy="5" r="1.5"/></svg><span>Polyline</span>
@@ -235,21 +245,34 @@
         </div>
       </div>
 
-      <div class="tool-group">
-        <div id="colorPalette" style="display:flex;gap:5px;padding:0 6px;"></div>
-        <select id="toolChestSelect" onchange="applyToolChest(this.value)" title="Tool Chest (Preset Alat Favorit)" style="background:var(--disc);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:5px 8px;font-size:11px;max-width:125px;">
-          <option value="">Tool Chest...</option>
-        </select>
-        <button class="tool-btn" onclick="saveToToolChest()" title="Simpan alat, warna &amp; ketebalan saat ini ke Tool Chest">+ Preset</button>
-        <select id="strokeSelect" style="background:var(--disc);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:5px 8px;font-size:11px;">
-          <option value="1.5">1.5px</option>
-          <option value="2.5" selected>2.5px</option>
-          <option value="4">4px</option>
-          <option value="6">6px</option>
-        </select>
-        <button id="palmBtn" class="tool-btn" onclick="togglePalmReject()" title="Abaikan sentuhan jari agar telapak tangan aman saat memakai Apple Pencil / Stylus">Palm Reject: OFF</button>
-        <button class="tool-btn" onclick="undo()" title="Undo (Ctrl+Z)">Undo</button>
-        <button class="tool-btn" onclick="redo()" title="Redo (Ctrl+Y)">Redo</button>
+      <div class="tool-row" style="justify-content:space-between;padding-top:4px;border-top:1px solid var(--border);">
+        <div class="tool-group">
+          <div id="colorPalette" style="display:flex;gap:5px;padding-right:4px;"></div>
+          <select id="toolChestSelect" onchange="applyToolChest(this.value)" title="Tool Chest (Preset Alat Favorit)" style="background:var(--disc);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:4px 8px;font-size:11px;max-width:125px;">
+            <option value="">Tool Chest...</option>
+          </select>
+          <button class="tool-btn" onclick="saveToToolChest()" title="Simpan alat, warna &amp; ketebalan saat ini ke Tool Chest">+ Preset</button>
+          <select id="strokeSelect" style="background:var(--disc);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:4px 8px;font-size:11px;">
+            <option value="1.5">1.5px</option>
+            <option value="2.5" selected>2.5px</option>
+            <option value="4">4px</option>
+            <option value="6">6px</option>
+          </select>
+          <button class="tool-btn" onclick="cleanPensAction()" title="Rapikan coretan Pena menjadi garis, kotak, lingkaran, atau busur presisi (MarkupCraft)">
+            <svg viewBox="0 0 24 24"><path d="M15 4V2"/><path d="M15 16v-2"/><path d="M8 9h2"/><path d="M20 9h2"/><path d="M17.8 11.8L19 13"/><path d="M15 9h0"/><path d="M17.8 6.2L19 5"/><path d="M3 21l9-9"/><path d="M12.2 6.2L11 5"/></svg><span>Rapikan Pena</span>
+          </button>
+        </div>
+
+        <div class="tool-group">
+          <div class="find-box" title="Cari teks di seluruh halaman PDF">
+            <input id="pdfFindInput" type="text" placeholder="Cari teks PDF..." onkeydown="if(event.key==='Enter'){event.preventDefault();findInPdf();}" />
+            <span id="pdfFindCount"></span>
+            <button class="tool-btn" style="min-height:24px;padding:2px 6px;" onclick="findInPdf()" title="Cari / Berikutnya">Cari</button>
+          </div>
+          <button id="palmBtn" class="tool-btn" onclick="togglePalmReject()" title="Abaikan sentuhan jari agar telapak tangan aman saat memakai Apple Pencil / Stylus">Palm Reject: OFF</button>
+          <button class="tool-btn" onclick="undo()" title="Undo (Ctrl+Z)">Undo</button>
+          <button class="tool-btn" onclick="redo()" title="Redo (Ctrl+Y)">Redo</button>
+        </div>
       </div>
     </div>
 
@@ -323,13 +346,18 @@
     const API_BASE = location.hostname.endsWith('.pages.dev') ? '/api' : 'https://warannotate.pages.dev/api';
     const COLORS = ['#facc15', '#22c55e', '#38bdf8', '#f43f5e', '#a855f7', '#fb923c', '#0f172a'];
     const TOOL_NAMES = {
-      select: 'Pilih', highlight: 'Sorotan', underline: 'Underline', strikethrough: 'Coret',
-      pen: 'Pena', rect: 'Kotak', polyline: 'Polyline', polygon: 'Poligon',
+      select: 'Pilih', lasso: 'Lasso', highlight: 'Sorotan', underline: 'Underline', strikethrough: 'Coret',
+      pen: 'Pena', rect: 'Kotak', arc: 'Busur', polyline: 'Polyline', polygon: 'Poligon',
       cloud: 'Awan Revisi', freecloud: 'Awan Bebas', circle: 'Elips',
       arrow: 'Panah', callout: 'Callout', text: 'Teks', note: 'Catatan', stamp: 'Stempel'
     };
     let currentPage = 1;
     let viewMode = 'single'; // 'single' | 'scroll'
+    let selectedIds = new Set();
+    let pdfTextCache = null;
+    let pdfFindMatches = [];
+    let pdfFindIdx = -1;
+    let pdfLastQuery = '';
     let punchFilter = 'all';
     const TOOL_CHEST_KEY = 'warannotate_tool_chest_v1';
     const DEFAULT_CHEST = [
@@ -688,6 +716,13 @@
       }];
       historyIdx = 0;
       selectedId = null;
+      selectedIds = new Set();
+      pdfTextCache = null;
+      pdfFindMatches = [];
+      pdfFindIdx = -1;
+      pdfLastQuery = '';
+      const fIn = document.getElementById('pdfFindInput'); if (fIn) fIn.value = '';
+      const fCt = document.getElementById('pdfFindCount'); if (fCt) fCt.textContent = '';
       document.getElementById('dirtyBadge').classList.add('hidden');
       document.getElementById('saveMsg').textContent = '';
 
@@ -941,7 +976,7 @@
     }
 
     function attachSvgEvents(svg, pageNum) {
-      let drawing = false, start = null, cur = null, penPts = [], polyActive = false, polyPts = [];
+      let drawing = false, start = null, cur = null, penPts = [], polyActive = false, polyPts = [], arcActive = false, arcPts = [];
       const norm = (e) => {
         const r = svg.getBoundingClientRect();
         const isStylus = e.pointerType === 'pen';
@@ -955,6 +990,14 @@
       };
 
       const finishPoly = (cancel) => {
+        if (arcActive) {
+          arcActive = false;
+          arcPts = [];
+          window.__finishActivePoly = null;
+          const draftG = svg.querySelector('g[data-draft="1"]');
+          if (draftG) draftG.remove();
+          return;
+        }
         if (!polyActive) return;
         polyActive = false;
         window.__finishActivePoly = null;
@@ -967,7 +1010,7 @@
         const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
         const minX = Math.min(...xs), minY = Math.min(...ys), maxX = Math.max(...xs), maxY = Math.max(...ys);
         const now = new Date().toISOString(), sw = parseFloat(document.getElementById('strokeSelect').value), id = 'ann_' + Date.now();
-        selectedId = id;
+        selectedId = id; selectedIds = new Set([id]);
         commit([...annotations, { id, page: pageNum, type: activeTool, color: activeColor, strokeWidth: sw, x: minX, y: minY, width: Math.max(0.01, maxX - minX), height: Math.max(0.01, maxY - minY), points: pts, author: 'Andi', createdAt: now, updatedAt: now }], `Tambah ${TOOL_NAMES[activeTool] || activeTool} (Hal. ${pageNum})`);
       };
 
@@ -987,9 +1030,33 @@
         if (e.pointerType === 'mouse' && e.button !== 0) return;
         if (e.pointerType === 'pen') autoEnablePalmReject();
         if (window.__palmReject && e.pointerType === 'touch') return;
-        if (activeTool === 'select') { if (e.target === svg) { selectedId = null; renderOverlays(); renderSidebar(); } return; }
+        if (activeTool === 'select') { if (e.target === svg) { selectedId = null; selectedIds.clear(); renderOverlays(); renderSidebar(); } return; }
         e.preventDefault();
         const pt = norm(e), now = new Date().toISOString();
+
+        if (activeTool === 'arc') {
+          if (!arcActive) {
+            arcActive = true;
+            arcPts = [pt, pt];
+            window.__finishActivePoly = finishPoly;
+          } else if (arcPts.length === 2) {
+            arcPts[1] = pt;
+            arcPts.push(pt);
+          } else if (arcPts.length >= 3) {
+            const finalPts = [arcPts[0], arcPts[1], pt];
+            arcActive = false; arcPts = []; window.__finishActivePoly = null;
+            const draftG = svg.querySelector('g[data-draft="1"]');
+            if (draftG) draftG.remove();
+            const xs = finalPts.map(p => p.x), ys = finalPts.map(p => p.y);
+            const minX = Math.min(...xs), minY = Math.min(...ys), maxX = Math.max(...xs), maxY = Math.max(...ys);
+            const sw = parseFloat(document.getElementById('strokeSelect').value), id = 'ann_' + Date.now();
+            selectedId = id; selectedIds = new Set([id]);
+            commit([...annotations, { id, page: pageNum, type: 'arc', color: activeColor, strokeWidth: sw, x: minX, y: minY, width: Math.max(0.01, maxX - minX), height: Math.max(0.01, maxY - minY), points: finalPts, author: 'Andi', createdAt: now, updatedAt: now }], `Tambah Busur (Hal. ${pageNum})`);
+            return;
+          }
+          updateDraft();
+          return;
+        }
 
         if (activeTool === 'polyline' || activeTool === 'polygon') {
           if (!polyActive) {
@@ -1039,7 +1106,7 @@
 
         svg.setPointerCapture(e.pointerId);
         drawing = true; start = pt; cur = pt;
-        if (activeTool === 'pen' || activeTool === 'freecloud') penPts = [pt];
+        if (activeTool === 'pen' || activeTool === 'freecloud' || activeTool === 'lasso') penPts = [pt];
         updateDraft();
       };
 
@@ -1054,9 +1121,13 @@
         const w = svg.clientWidth, h = svg.clientHeight;
         const sw = parseFloat(document.getElementById('strokeSelect').value);
         let draftAnn = null;
-        if (polyActive && polyPts.length >= 2) {
+        if (arcActive && arcPts.length >= 2) {
+          draftAnn = arcPts.length === 2
+            ? { type: 'polyline', color: activeColor, strokeWidth: sw, x: 0, y: 0, width: 1, height: 1, points: arcPts }
+            : { type: 'arc', color: activeColor, strokeWidth: sw, x: 0, y: 0, width: 1, height: 1, points: arcPts };
+        } else if (polyActive && polyPts.length >= 2) {
           draftAnn = { type: activeTool, color: activeColor, strokeWidth: sw, x: 0, y: 0, width: 1, height: 1, points: polyPts };
-        } else if ((activeTool === 'pen' || activeTool === 'freecloud') && penPts.length >= 1) {
+        } else if ((activeTool === 'pen' || activeTool === 'freecloud' || activeTool === 'lasso') && penPts.length >= 1) {
           draftAnn = { type: activeTool, color: activeColor, strokeWidth: sw, x: 0, y: 0, width: 1, height: 1, points: penPts.length === 1 ? [penPts[0], penPts[0]] : penPts };
         } else if (activeTool === 'arrow' || activeTool === 'callout') {
           draftAnn = { type: activeTool, color: activeColor, strokeWidth: sw, x: start.x, y: start.y, x2: cur.x, y2: cur.y, width: Math.abs(cur.x - start.x), height: Math.abs(cur.y - start.y), text: 'Catatan...' };
@@ -1067,6 +1138,11 @@
       }
 
       svg.onpointermove = (e) => {
+        if (arcActive) {
+          arcPts[arcPts.length - 1] = norm(e);
+          updateDraft();
+          return;
+        }
         if (polyActive) {
           polyPts[polyPts.length - 1] = norm(e);
           updateDraft();
@@ -1078,7 +1154,7 @@
         const list = events && events.length ? events : [e];
         for (const ev of list) {
           cur = norm(ev);
-          if (activeTool === 'pen' || activeTool === 'freecloud') penPts.push(cur);
+          if (activeTool === 'pen' || activeTool === 'freecloud' || activeTool === 'lasso') penPts.push(cur);
         }
         updateDraft();
       };
@@ -1094,6 +1170,34 @@
         const draftG = svg.querySelector('g[data-draft="1"]');
         if (draftG) draftG.remove();
         const now = new Date().toISOString(), sw = parseFloat(document.getElementById('strokeSelect').value), id = 'ann_' + Date.now();
+        if (activeTool === 'lasso') {
+          if (penPts.length >= 3) {
+            const w = svg.clientWidth, h = svg.clientHeight;
+            const inPoly = (px, py, pts) => {
+              let inside = false;
+              for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+                const a = pts[i], b = pts[j];
+                if ((a.y > py) !== (b.y > py) && px < ((b.x - a.x) * (py - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+              }
+              return inside;
+            };
+            const hits = annotations.filter(a => {
+              if (a.page !== pageNum) return false;
+              const b = getAnnBounds(a, w, h);
+              const probes = [
+                [b.x + b.width * 0.5, b.y + b.height * 0.5],
+                [b.x, b.y], [b.x + b.width, b.y],
+                [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]
+              ];
+              return probes.some(([px, py]) => inPoly(px, py, penPts));
+            }).map(a => a.id);
+            selectedIds = new Set(hits);
+            selectedId = hits[0] || null;
+            renderOverlays();
+            renderSidebar();
+          }
+          return;
+        }
         if ((activeTool === 'pen' || activeTool === 'freecloud') && penPts.length >= 2) {
           const xs = penPts.map(p => p.x), ys = penPts.map(p => p.y);
           const minX = Math.min(...xs), minY = Math.min(...ys), maxX = Math.max(...xs), maxY = Math.max(...ys);
@@ -1120,7 +1224,7 @@
     }
 
     function getAnnBounds(a, w, h) {
-      if ((a.type === 'pen' || a.type === 'polyline' || a.type === 'polygon' || a.type === 'freecloud') && a.points?.length) {
+      if ((a.type === 'pen' || a.type === 'arc' || a.type === 'polyline' || a.type === 'polygon' || a.type === 'freecloud') && a.points?.length) {
         const xs = a.points.map(p => p.x), ys = a.points.map(p => p.y);
         const minX = Math.min(...xs), minY = Math.min(...ys), maxX = Math.max(...xs), maxY = Math.max(...ys);
         return { x: minX, y: minY, width: Math.max(0.01, maxX - minX), height: Math.max(0.01, maxY - minY) };
@@ -1182,7 +1286,7 @@
               updated.x2 = (origClone.x2 ?? origClone.x + origClone.width) + actualDx;
               updated.y2 = (origClone.y2 ?? origClone.y + origClone.height) + actualDy;
             }
-            if ((updated.type === 'pen' || updated.type === 'polyline' || updated.type === 'polygon' || updated.type === 'freecloud') && updated.points) {
+            if ((updated.type === 'pen' || updated.type === 'arc' || updated.type === 'polyline' || updated.type === 'polygon' || updated.type === 'freecloud') && updated.points) {
               updated.points = origClone.points.map(p => ({ ...p, x: p.x + actualDx, y: p.y + actualDy }));
             }
           } else if (mode === 'resize') {
@@ -1200,7 +1304,7 @@
               ny = newY;
             }
 
-            if ((updated.type === 'pen' || updated.type === 'polyline' || updated.type === 'polygon' || updated.type === 'freecloud') && origClone.points?.length) {
+            if ((updated.type === 'pen' || updated.type === 'arc' || updated.type === 'polyline' || updated.type === 'polygon' || updated.type === 'freecloud') && origClone.points?.length) {
               updated.points = origClone.points.map(p => ({
                 ...p,
                 x: nx + ((p.x - origB.x) / origB.width) * nw,
@@ -1280,6 +1384,30 @@
         }
         return `<path d="${a.points.map((pt, i) => `${i===0?'M':'L'} ${pt.x*w} ${pt.y*h}`).join(' ')}" fill="none" stroke="${a.color}" stroke-width="${baseW}" stroke-linecap="round" stroke-linejoin="round"/>`;
       }
+      if (a.type === 'lasso' && a.points?.length) {
+        const ptsStr = a.points.map(pt => `${(pt.x*w).toFixed(1)},${(pt.y*h).toFixed(1)}`).join(' ');
+        return `<polygon points="${ptsStr}" fill="#0076fd" fill-opacity="0.12" stroke="#0076fd" stroke-width="1.5" stroke-dasharray="5 3"/>`;
+      }
+      if (a.type === 'arc' && a.points?.length >= 3) {
+        const p0 = { x: a.points[0].x * w, y: a.points[0].y * h };
+        const p1 = { x: a.points[1].x * w, y: a.points[1].y * h };
+        const p2 = { x: a.points[2].x * w, y: a.points[2].y * h };
+        const d = 2 * (p0.x * (p1.y - p2.y) + p1.x * (p2.y - p0.y) + p2.x * (p0.y - p1.y));
+        if (Math.abs(d) < 1e-4) {
+          return `<line x1="${p0.x.toFixed(1)}" y1="${p0.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="${a.color}" stroke-width="${sw}" stroke-linecap="round"/>`;
+        }
+        const a2 = p0.x * p0.x + p0.y * p0.y, b2 = p1.x * p1.x + p1.y * p1.y, c2 = p2.x * p2.x + p2.y * p2.y;
+        const cx = (a2 * (p1.y - p2.y) + b2 * (p2.y - p0.y) + c2 * (p0.y - p1.y)) / d;
+        const cy = (a2 * (p2.x - p1.x) + b2 * (p0.x - p2.x) + c2 * (p1.x - p0.x)) / d;
+        const rad = Math.hypot(p0.x - cx, p0.y - cy);
+        const tau = Math.PI * 2;
+        const nA = (v) => { v %= tau; return v < 0 ? v + tau : v; };
+        const a0 = Math.atan2(p0.y - cy, p0.x - cx), am = Math.atan2(p1.y - cy, p1.x - cx), a1 = Math.atan2(p2.y - cy, p2.x - cx);
+        const dm = nA(am - a0), d1 = nA(a1 - a0);
+        const sweep = dm <= d1 ? 1 : 0;
+        const large = (sweep === 1 ? d1 : tau - d1) > Math.PI ? 1 : 0;
+        return `<path d="M ${p0.x.toFixed(1)} ${p0.y.toFixed(1)} A ${rad.toFixed(1)} ${rad.toFixed(1)} 0 ${large} ${sweep} ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}" fill="none" stroke="${a.color}" stroke-width="${sw}" stroke-linecap="round"/>`;
+      }
       if (a.type === 'polyline' && a.points?.length) {
         const ptsStr = a.points.map(pt => `${(pt.x*w).toFixed(1)},${(pt.y*h).toFixed(1)}`).join(' ');
         return `<polyline points="${ptsStr}" fill="none" stroke="${a.color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -1336,7 +1464,7 @@
         const p = Number(wrap.dataset.page), svg = wrap.querySelector('svg'), w = wrap.clientWidth, h = wrap.clientHeight;
         svg.innerHTML = '';
         annotations.filter(a => a.page === p).forEach(a => {
-          const isSel = a.id === selectedId;
+          const isSel = a.id === selectedId || selectedIds.has(a.id);
           const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
           g.style.cursor = activeTool === 'select' ? 'move' : 'pointer';
           g.innerHTML = buildSvgMarkup(a, w, h);
@@ -1467,11 +1595,150 @@
     }
 
     window.deleteSelected = () => {
-      if (!selectedId) return;
-      const target = annotations.find(a => a.id === selectedId);
-      const next = annotations.filter(a => a.id !== selectedId);
+      const toDel = new Set(selectedIds);
+      if (selectedId) toDel.add(selectedId);
+      if (!toDel.size) return;
+      const target = annotations.find(a => toDel.has(a.id));
+      const next = annotations.filter(a => !toDel.has(a.id));
       selectedId = null;
-      commit(next, `Hapus ${target ? (TOOL_NAMES[target.type] || target.type) : 'Anotasi'}`);
+      selectedIds.clear();
+      commit(next, toDel.size > 1 ? `Hapus ${toDel.size} Anotasi` : `Hapus ${target ? (TOOL_NAMES[target.type] || target.type) : 'Anotasi'}`);
+    };
+
+    // MarkupCraft-inspired Pen Cleanup (stroke-clean.js + pen-clean.js)
+    window.cleanPensAction = () => {
+      const pagePens = annotations.filter(a => a.page === currentPage && a.type === 'pen' && Array.isArray(a.points) && a.points.length >= 2);
+      if (!pagePens.length) {
+        document.getElementById('saveMsg').textContent = 'Tidak ada coretan Pena di halaman ini';
+        return;
+      }
+      const dist2 = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+      const distSeg = (p, a, b) => {
+        const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+        const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
+        return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+      };
+      const simplifyDP = (pts, eps) => {
+        const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+        const st = [[0, pts.length - 1]];
+        while (st.length) {
+          const [i, j] = st.pop(); let worst = -1, wd = eps;
+          for (let k = i + 1; k < j; k++) { const d = distSeg(pts[k], pts[i], pts[j]); if (d > wd) { wd = d; worst = k; } }
+          if (worst >= 0) { keep[worst] = 1; st.push([i, worst], [worst, j]); }
+        }
+        return pts.filter((_, i) => keep[i]);
+      };
+      const fitCirc = (pts) => {
+        let mx = 0, my = 0; for (const p of pts) { mx += p.x; my += p.y; } mx /= pts.length; my /= pts.length;
+        let suu = 0, svv = 0, suv = 0, suuu = 0, svvv = 0, suvv = 0, svuu = 0;
+        for (const p of pts) { const u = p.x - mx, v = p.y - my; suu += u*u; svv += v*v; suv += u*v; suuu += u*u*u; svvv += v*v*v; suvv += u*v*v; svuu += v*u*u; }
+        const det = suu * svv - suv * suv;
+        if (Math.abs(det) < 1e-12) return null;
+        const a = (suuu + suvv) / 2, b = (svvv + svuu) / 2;
+        const uc = (a * svv - b * suv) / det, vc = (b * suu - a * suv) / det;
+        const cx = mx + uc, cy = my + vc, r = Math.sqrt(uc*uc + vc*vc + (suu + svv) / pts.length);
+        let s = 0; for (const p of pts) { const e = Math.hypot(p.x - cx, p.y - cy) - r; s += e * e; }
+        return { cx, cy, r, rms: Math.sqrt(s / pts.length) };
+      };
+      const sqAngle = (a) => {
+        const q = Math.round(a / (Math.PI / 2)) * (Math.PI / 2);
+        return Math.abs(a - q) <= 8 * Math.PI / 180 ? q : a;
+      };
+
+      let cleanedCount = 0;
+      const now = new Date().toISOString();
+      const next = annotations.map(a => {
+        if (a.page !== currentPage || a.type !== 'pen' || !Array.isArray(a.points) || a.points.length < 2) return a;
+        const pts = a.points;
+        const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+        const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+        const diag = Math.hypot(x1 - x0, y1 - y0);
+        if (diag < 0.01) return a;
+        const pStart = pts[0], pEnd = pts[pts.length - 1];
+        const endDist = dist2(pStart, pEnd);
+        const closed = endDist < Math.max(0.025, diag * 0.22);
+
+        let maxLineD = 0;
+        for (const p of pts) maxLineD = Math.max(maxLineD, distSeg(p, pStart, pEnd));
+        if (!closed && endDist > 0.015 && maxLineD < endDist * 0.075) {
+          cleanedCount++;
+          const ang = sqAngle(Math.atan2(pEnd.y - pStart.y, pEnd.x - pStart.x));
+          const lenL = dist2(pStart, pEnd);
+          const p2 = { x: Math.max(0, Math.min(1, pStart.x + Math.cos(ang) * lenL)), y: Math.max(0, Math.min(1, pStart.y + Math.sin(ang) * lenL)) };
+          return { ...a, type: 'polyline', points: [{ x: pStart.x, y: pStart.y }, p2], updatedAt: now };
+        }
+
+        const circ = fitCirc(pts);
+        if (closed) {
+          if (circ && circ.r > 0.01 && circ.rms < circ.r * 0.14) {
+            cleanedCount++;
+            const cx = Math.max(circ.r, Math.min(1 - circ.r, circ.cx)), cy = Math.max(circ.r, Math.min(1 - circ.r, circ.cy));
+            return { ...a, type: 'circle', points: undefined, x: cx - circ.r, y: cy - circ.r, width: circ.r * 2, height: circ.r * 2, updatedAt: now };
+          }
+          const simp = simplifyDP(pts, Math.max(0.008, diag * 0.06));
+          const polyPts = simp.length > 2 && dist2(simp[0], simp[simp.length - 1]) < diag * 0.2 ? simp.slice(0, -1) : simp;
+          if (polyPts.length === 4) {
+            cleanedCount++;
+            return { ...a, type: 'rect', points: undefined, x: x0, y: y0, width: Math.max(0.01, x1 - x0), height: Math.max(0.01, y1 - y0), updatedAt: now };
+          }
+          if (polyPts.length >= 3) {
+            cleanedCount++;
+            return { ...a, type: 'polygon', points: polyPts.map(p => ({ x: p.x, y: p.y })), updatedAt: now };
+          }
+        }
+
+        if (circ && circ.r > 0.015 && circ.rms < circ.r * 0.10) {
+          cleanedCount++;
+          const mid = pts[Math.floor(pts.length / 2)];
+          return { ...a, type: 'arc', points: [{ x: pStart.x, y: pStart.y }, { x: mid.x, y: mid.y }, { x: pEnd.x, y: pEnd.y }], updatedAt: now };
+        }
+
+        const simp = simplifyDP(pts, Math.max(0.006, diag * 0.04));
+        if (simp.length >= 2 && simp.length < pts.length) {
+          cleanedCount++;
+          return { ...a, type: 'polyline', points: simp.map(p => ({ x: p.x, y: p.y })), updatedAt: now };
+        }
+        return a;
+      });
+
+      if (cleanedCount > 0) {
+        commit(next, `Rapikan ${cleanedCount} Coretan Pena (Hal. ${currentPage})`);
+        document.getElementById('saveMsg').textContent = `${cleanedCount} coretan dirapikan`;
+      } else {
+        document.getElementById('saveMsg').textContent = 'Coretan sudah rapi';
+      }
+    };
+
+    // MarkupCraft-inspired Find Text in PDF (find-ui.js)
+    window.findInPdf = async () => {
+      if (!pdfDoc) return;
+      const q = (document.getElementById('pdfFindInput')?.value || '').trim().toLowerCase();
+      const ctEl = document.getElementById('pdfFindCount');
+      if (!q) { if (ctEl) ctEl.textContent = ''; return; }
+      if (q !== pdfLastQuery || !pdfTextCache) {
+        pdfLastQuery = q;
+        if (!pdfTextCache) {
+          pdfTextCache = [];
+          for (let p = 1; p <= pdfDoc.numPages; p++) {
+            const pg = await pdfDoc.getPage(p);
+            const tc = await pg.getTextContent();
+            pdfTextCache.push(tc.items.map(it => it.str).join(' ').toLowerCase());
+          }
+        }
+        pdfFindMatches = [];
+        pdfTextCache.forEach((txt, idx) => {
+          if (txt.includes(q)) pdfFindMatches.push(idx + 1);
+        });
+        pdfFindIdx = -1;
+      }
+      if (!pdfFindMatches.length) {
+        if (ctEl) ctEl.textContent = '0';
+        return;
+      }
+      pdfFindIdx = (pdfFindIdx + 1) % pdfFindMatches.length;
+      const targetPage = pdfFindMatches[pdfFindIdx];
+      if (ctEl) ctEl.textContent = `${pdfFindIdx + 1}/${pdfFindMatches.length} (H${targetPage})`;
+      await goToPage(targetPage);
     };
 
     function renderHistory() {

@@ -1,0 +1,342 @@
+use lopdf::{dictionary, Document, Object, Stream};
+use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfAnnotation {
+    pub id: String,
+    pub page: usize,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub color: String,
+    pub opacity: Option<f64>,
+    pub stroke_width: Option<f64>,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub points: Option<Vec<Point>>,
+    pub x2: Option<f64>,
+    pub y2: Option<f64>,
+    pub text: Option<String>,
+    pub comment: Option<String>,
+    pub font_size: Option<f64>,
+    pub stamp_label: Option<String>,
+    pub author: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+fn parse_hex_rgb(hex: &str) -> (f64, f64, f64) {
+    let clean = hex.trim_start_matches('#');
+    if clean.len() == 6 {
+        if let (Ok(r), Ok(g), Ok(b)) = (
+            u8::from_str_radix(&clean[0..2], 16),
+            u8::from_str_radix(&clean[2..4], 16),
+            u8::from_str_radix(&clean[4..6], 16),
+        ) {
+            return (r as f64 / 255.0, g as f64 / 255.0, b as f64 / 255.0);
+        }
+    }
+    (0.98, 0.80, 0.08)
+}
+
+fn escape_pdf_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '(' => out.push_str("\\("),
+            ')' => out.push_str("\\)"),
+            '\\' => out.push_str("\\\\"),
+            c if c.is_ascii() => out.push(c),
+            _ => out.push('?'),
+        }
+    }
+    out
+}
+
+fn get_page_size(doc: &Document, page_id: lopdf::ObjectId) -> (f64, f64) {
+    if let Ok(page_dict) = doc.get_dictionary(page_id) {
+        if let Ok(Object::Array(arr)) = page_dict.get(b"MediaBox") {
+            if arr.len() == 4 {
+                let to_f = |o: &Object| -> f64 {
+                    match o {
+                        Object::Integer(i) => *i as f64,
+                        Object::Real(f) => *f as f64,
+                        _ => 0.0,
+                    }
+                };
+                let w = (to_f(&arr[2]) - to_f(&arr[0])).abs();
+                let h = (to_f(&arr[3]) - to_f(&arr[1])).abs();
+                if w > 10.0 && h > 10.0 {
+                    return (w, h);
+                }
+            }
+        }
+    }
+    (595.28, 841.89)
+}
+
+/// Pure-Rust WASM PDF annotation flattener using `lopdf`.
+pub fn export_annotated_pdf(
+    original_bytes: &[u8],
+    annotations: &[PdfAnnotation],
+) -> Result<Vec<u8>, String> {
+    if annotations.is_empty() {
+        return Ok(original_bytes.to_vec());
+    }
+
+    let mut doc =
+        Document::load_mem(original_bytes).map_err(|e| format!("Gagal memuat PDF (lopdf): {e}"))?;
+
+    let font_id = doc.add_object(dictionary! {
+        "Type" => "Font",
+        "Subtype" => "Type1",
+        "BaseFont" => "Helvetica",
+    });
+    let gs_alpha_id = doc.add_object(dictionary! {
+        "Type" => "ExtGState",
+        "ca" => 0.35_f32,
+        "CA" => 0.35_f32,
+    });
+
+    let pages = doc.get_pages();
+
+    for (page_num_u32, page_id) in pages {
+        let page_num = page_num_u32 as usize;
+        let page_anns: Vec<&PdfAnnotation> =
+            annotations.iter().filter(|a| a.page == page_num).collect();
+        if page_anns.is_empty() {
+            continue;
+        }
+
+        let (pw, ph) = get_page_size(&doc, page_id);
+        let mut ops = String::from("q\n");
+
+        for ann in page_anns {
+            let (r, g, b) = parse_hex_rgb(&ann.color);
+            let x = ann.x * pw;
+            let w = ann.width * pw;
+            let h = ann.height * ph;
+            let y_bottom = ph - (ann.y + ann.height) * ph;
+            let y_top = ph - ann.y * ph;
+            let sw = ann.stroke_width.unwrap_or(2.0);
+
+            match ann.kind.as_str() {
+                "highlight" => {
+                    let _ = writeln!(
+                        ops,
+                        "q /WAR_GS gs {r:.3} {g:.3} {b:.3} rg {x:.2} {y_bottom:.2} {w:.2} {h:.2} re f Q"
+                    );
+                }
+                "underline" => {
+                    let _ = writeln!(
+                        ops,
+                        "q {r:.3} {g:.3} {b:.3} RG {sw:.2} w {x:.2} {y_bottom:.2} m {:.2} {y_bottom:.2} l S Q",
+                        x + w
+                    );
+                }
+                "strikethrough" => {
+                    let y_mid = y_bottom + h / 2.0;
+                    let _ = writeln!(
+                        ops,
+                        "q {r:.3} {g:.3} {b:.3} RG {sw:.2} w {x:.2} {y_mid:.2} m {:.2} {y_mid:.2} l S Q",
+                        x + w
+                    );
+                }
+                "rect" => {
+                    let _ = writeln!(
+                        ops,
+                        "q {r:.3} {g:.3} {b:.3} RG {sw:.2} w {x:.2} {y_bottom:.2} {w:.2} {h:.2} re S Q"
+                    );
+                }
+                "circle" => {
+                    let cx = x + w / 2.0;
+                    let cy = y_bottom + h / 2.0;
+                    let rx = (w / 2.0).abs();
+                    let ry = (h / 2.0).abs();
+                    let k = 0.5522847498;
+                    let ox = rx * k;
+                    let oy = ry * k;
+                    let _ = writeln!(
+                        ops,
+                        "q {r:.3} {g:.3} {b:.3} RG {sw:.2} w \
+                        {:.2} {:.2} m \
+                        {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c \
+                        {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c \
+                        {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c \
+                        {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c S Q",
+                        cx - rx, cy,
+                        cx - rx, cy + oy, cx - ox, cy + ry, cx, cy + ry,
+                        cx + ox, cy + ry, cx + rx, cy + oy, cx + rx, cy,
+                        cx + rx, cy - oy, cx + ox, cy - ry, cx, cy - ry,
+                        cx - ox, cy - ry, cx - rx, cy - oy, cx - rx, cy
+                    );
+                }
+                "arrow" => {
+                    let sx = ann.x * pw;
+                    let sy = ph - ann.y * ph;
+                    let ex = ann.x2.unwrap_or(ann.x + ann.width) * pw;
+                    let ey = ph - ann.y2.unwrap_or(ann.y + ann.height) * ph;
+                    let angle = (ey - sy).atan2(ex - sx);
+                    let head = 10.0 + sw;
+                    let p1x = ex - head * (angle - std::f64::consts::FRAC_PI_6).cos();
+                    let p1y = ey - head * (angle - std::f64::consts::FRAC_PI_6).sin();
+                    let p2x = ex - head * (angle + std::f64::consts::FRAC_PI_6).cos();
+                    let p2y = ey - head * (angle + std::f64::consts::FRAC_PI_6).sin();
+                    let _ = writeln!(
+                        ops,
+                        "q {r:.3} {g:.3} {b:.3} RG {r:.3} {g:.3} {b:.3} rg {sw:.2} w \
+                        {sx:.2} {sy:.2} m {ex:.2} {ey:.2} l S \
+                        {ex:.2} {ey:.2} m {p1x:.2} {p1y:.2} l {p2x:.2} {p2y:.2} l h f Q"
+                    );
+                }
+                "pen" => {
+                    if let Some(pts) = &ann.points {
+                        if pts.len() >= 2 {
+                            let _ = write!(ops, "q {r:.3} {g:.3} {b:.3} RG {sw:.2} w 1 J 1 j ");
+                            for (i, p) in pts.iter().enumerate() {
+                                let px = p.x * pw;
+                                let py = ph - p.y * ph;
+                                if i == 0 {
+                                    let _ = write!(ops, "{px:.2} {py:.2} m ");
+                                } else {
+                                    let _ = write!(ops, "{px:.2} {py:.2} l ");
+                                }
+                            }
+                            ops.push_str("S Q\n");
+                        }
+                    }
+                }
+                "text" => {
+                    let fs = ann.font_size.unwrap_or(13.0);
+                    let txt = ann.text.as_deref().unwrap_or("");
+                    for (idx, line) in txt.lines().enumerate() {
+                        let ly = y_top - fs - (idx as f64) * fs * 1.25;
+                        let escaped = escape_pdf_text(line);
+                        let _ = writeln!(
+                            ops,
+                            "q {r:.3} {g:.3} {b:.3} rg BT /WAR_F1 {fs:.1} Tf {x:.2} {ly:.2} Td ({escaped}) Tj ET Q"
+                        );
+                    }
+                }
+                "stamp" => {
+                    let label = ann.stamp_label.as_deref().unwrap_or("APPROVED");
+                    let bw = (label.len() as f64 * 9.5 + 20.0).max(95.0);
+                    let bh = 26.0;
+                    let by = y_top - bh;
+                    let ty = y_top - 17.0;
+                    let tx = x + 10.0;
+                    let escaped = escape_pdf_text(label);
+                    let _ = writeln!(
+                        ops,
+                        "q {r:.3} {g:.3} {b:.3} RG 2 w {x:.2} {by:.2} {bw:.2} {bh:.2} re S \
+                        {r:.3} {g:.3} {b:.3} rg BT /WAR_F1 11 Tf {tx:.2} {ty:.2} Td ({escaped}) Tj ET Q"
+                    );
+                }
+                "note" => {
+                    let note_txt = ann.text.as_deref().unwrap_or("");
+                    let ny = y_top - 12.0;
+                    let _ = writeln!(
+                        ops,
+                        "q {r:.3} {g:.3} {b:.3} rg 0.1 0.1 0.1 RG 1 w {x:.2} {ny:.2} 14 14 re B Q"
+                    );
+                    if !note_txt.is_empty() {
+                        let short: String = note_txt.chars().take(60).collect();
+                        let escaped = escape_pdf_text(&format!("[Note] {short}"));
+                        let _ = writeln!(
+                            ops,
+                            "q 0.1 0.1 0.15 rg BT /WAR_F1 9 Tf {:.2} {:.2} Td ({escaped}) Tj ET Q",
+                            x + 18.0,
+                            ny + 3.0
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        ops.push_str("Q\n");
+
+        if let Ok(page_dict) = doc.get_dictionary_mut(page_id) {
+            if !page_dict.has(b"Resources") {
+                page_dict.set("Resources", dictionary! {});
+            }
+        }
+        let res_obj_id = {
+            let page_dict = doc.get_dictionary(page_id).map_err(|e| e.to_string())?;
+            match page_dict.get(b"Resources") {
+                Ok(Object::Reference(id)) => Some(*id),
+                _ => None,
+            }
+        };
+
+        if let Some(rid) = res_obj_id {
+            if let Ok(res_dict) = doc.get_dictionary_mut(rid) {
+                if !res_dict.has(b"Font") {
+                    res_dict.set("Font", dictionary! {});
+                }
+                if let Ok(Object::Dictionary(fonts)) = res_dict.get_mut(b"Font") {
+                    fonts.set("WAR_F1", Object::Reference(font_id));
+                }
+                if !res_dict.has(b"ExtGState") {
+                    res_dict.set("ExtGState", dictionary! {});
+                }
+                if let Ok(Object::Dictionary(gs)) = res_dict.get_mut(b"ExtGState") {
+                    gs.set("WAR_GS", Object::Reference(gs_alpha_id));
+                }
+            }
+        } else if let Ok(page_dict) = doc.get_dictionary_mut(page_id) {
+            if let Ok(Object::Dictionary(res_dict)) = page_dict.get_mut(b"Resources") {
+                if !res_dict.has(b"Font") {
+                    res_dict.set("Font", dictionary! {});
+                }
+                if let Ok(Object::Dictionary(fonts)) = res_dict.get_mut(b"Font") {
+                    fonts.set("WAR_F1", Object::Reference(font_id));
+                }
+                if !res_dict.has(b"ExtGState") {
+                    res_dict.set("ExtGState", dictionary! {});
+                }
+                if let Ok(Object::Dictionary(gs)) = res_dict.get_mut(b"ExtGState") {
+                    gs.set("WAR_GS", Object::Reference(gs_alpha_id));
+                }
+            }
+        }
+
+        let stream_id = doc.add_object(Stream::new(dictionary! {}, ops.into_bytes()));
+        let existing_contents = {
+            let page_dict = doc.get_dictionary(page_id).map_err(|e| e.to_string())?;
+            page_dict.get(b"Contents").ok().cloned()
+        };
+
+        if let Ok(page_dict) = doc.get_dictionary_mut(page_id) {
+            match existing_contents {
+                Some(Object::Array(mut arr)) => {
+                    arr.push(Object::Reference(stream_id));
+                    page_dict.set("Contents", Object::Array(arr));
+                }
+                Some(Object::Reference(old_id)) => {
+                    page_dict.set(
+                        "Contents",
+                        Object::Array(vec![Object::Reference(old_id), Object::Reference(stream_id)]),
+                    );
+                }
+                _ => {
+                    page_dict.set("Contents", Object::Reference(stream_id));
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    doc.save_to(&mut out)
+        .map_err(|e| format!("Gagal menyimpan PDF (lopdf): {e}"))?;
+    Ok(out)
+}

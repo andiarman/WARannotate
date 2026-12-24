@@ -1,4 +1,4 @@
-name: Deploy WARannotate to GitHub Pages
+name: Deploy WARannotate (Rust WASM) to GitHub Pages
 
 on:
   push:
@@ -22,15 +22,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
         with:
-          node-version: '22'
-          cache: 'npm'
-      - name: Install dependencies
-        run: npm ci
-      - name: Build
-        run: npm run build
+          targets: wasm32-unknown-unknown
+      - name: Install Trunk
+        uses: jetli/trunk-action@v0.5.0
+      - name: Build WASM
+        run: trunk build --release
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

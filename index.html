@@ -1,13 +1,698 @@
 <!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>WARannotate — GitHub PDF Annotator</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WARannotate — Rust WASM PDF Annotator</title>
+  <link data-trunk rel="rust" data-wasm-opt="z" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.min.mjs" type="module"></script>
+  <style>
+    :root {
+      --bg: #020617; --card: #0f172a; --border: #1e293b; --text: #f1f5f9;
+      --muted: #94a3b8; --accent: #4f46e5; --accent-h: #6366f1;
+      --amber: #f59e0b; --green: #10b981; --red: #f43f5e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: Inter, system-ui, sans-serif; min-height: 100vh; }
+    .hidden { display: none !important; }
+    button, select, input, textarea { font: inherit; color: inherit; }
+    .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border-radius: 9px; border: 1px solid var(--border); background: #1e293b; font-size: 12px; font-weight: 600; cursor: pointer; transition: .15s; text-decoration: none; }
+    .btn:hover { background: #334155; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-primary:hover { background: var(--accent-h); }
+    .btn-danger:hover { background: rgba(244,63,94,.2); color: #fda4af; border-color: rgba(244,63,94,.4); }
+    header { background: rgba(15,23,42,.85); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); padding: 12px 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; position: sticky; top: 0; z-index: 30; }
+    .container { max-width: 1100px; margin: 0 auto; padding: 24px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 20px; }
+    .stat-card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+    .stat-label { font-size: 12px; color: var(--muted); }
+    .stat-val { font-size: 26px; font-weight: 700; margin-top: 4px; }
+    .controls { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    .tabs { display: flex; gap: 4px; background: var(--card); border: 1px solid var(--border); padding: 4px; border-radius: 10px; }
+    .tab { padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 500; border: none; background: transparent; color: var(--muted); cursor: pointer; }
+    .tab.active { background: var(--accent); color: #fff; }
+    .search { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 7px 12px; font-size: 12px; width: 230px; outline: none; }
+    .search:focus { border-color: var(--accent); }
+    .list { background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+    .row:last-child { border-bottom: none; }
+    .row:hover { background: rgba(30,41,59,.4); }
+    .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .badge-new { background: rgba(245,158,11,.15); color: #fcd34d; border: 1px solid rgba(245,158,11,.3); }
+    .badge-done { background: rgba(16,185,129,.15); color: #6ee7b7; border: 1px solid rgba(16,185,129,.3); }
+    .banner { padding: 12px 16px; border-radius: 12px; font-size: 12px; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .banner-warn { background: rgba(245,158,11,.1); border: 1px solid rgba(245,158,11,.3); color: #fde68a; }
+    .banner-err { background: rgba(244,63,94,.12); border: 1px solid rgba(244,63,94,.35); color: #fecdd3; }
+
+    #annotatorView { display: flex; flex-direction: column; height: 100vh; }
+    .toolbar { background: #0f172a; border-bottom: 1px solid var(--border); padding: 8px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; overflow-x: auto; }
+    .tool-group { display: flex; align-items: center; gap: 4px; }
+    .tool-btn { padding: 6px 10px; border-radius: 8px; border: none; background: transparent; color: #cbd5e1; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+    .tool-btn:hover { background: #1e293b; color: #fff; }
+    .tool-btn.active { background: var(--accent); color: #fff; }
+    .color-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+    .color-dot.active { border-color: #fff; transform: scale(1.2); }
+    .workspace { display: flex; flex: 1; min-height: 0; }
+    .pages-area { flex: 1; overflow-y: auto; padding: 20px; background: #020617; }
+    .page-wrap { position: relative; margin: 0 auto 20px; background: #fff; box-shadow: 0 20px 45px rgba(0,0,0,.6); border-radius: 2px; overflow: hidden; }
+    .page-wrap svg { position: absolute; inset: 0; z-index: 10; touch-action: none; }
+    .sidebar { width: 300px; background: #0f172a; border-left: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; }
+    .sidebar-head { padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+    .sidebar-list { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .ann-card { background: rgba(30,41,59,.55); border: 1px solid var(--border); border-radius: 10px; padding: 10px; cursor: pointer; font-size: 12px; }
+    .ann-card.selected { border-color: var(--accent-h); background: rgba(79,70,229,.18); }
+    .editor-box { padding: 12px; border-bottom: 1px solid var(--border); background: rgba(79,70,229,.1); display: flex; flex-direction: column; gap: 8px; }
+    .editor-box textarea { width: 100%; background: #020617; border: 1px solid #334155; border-radius: 8px; padding: 8px; font-size: 12px; outline: none; resize: vertical; }
+    .inline-text-box { position: absolute; z-index: 30; background: #0f172a; border: 1px solid var(--accent-h); border-radius: 8px; padding: 8px; box-shadow: 0 10px 25px rgba(0,0,0,.5); min-width: 210px; }
+    .inline-text-box textarea { width: 100%; background: #1e293b; border: 1px solid #334155; border-radius: 6px; padding: 6px; font-size: 12px; outline: none; }
+  </style>
+</head>
+<body>
+
+  <div id="dashboardView">
+    <header>
+      <div style="display:flex;align-items:center;gap:12px;">
+        <div style="width:36px;height:36px;border-radius:10px;background:#4f46e5;display:flex;align-items:center;justify-content:center;font-weight:800;">W</div>
+        <div>
+          <div style="font-size:15px;font-weight:700;">WARannotate <span style="font-size:11px;color:#818cf8;font-weight:600;">Rust WASM</span></div>
+          <a href="https://github.com/andiarman/WARannotate" target="_blank" style="font-size:12px;color:#94a3b8;text-decoration:none;">andiarman/WARannotate/pdfs</a>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <input id="fileInput" type="file" accept="application/pdf,.pdf" multiple class="hidden" />
+        <button class="btn btn-primary" onclick="document.getElementById('fileInput').click()">+ Upload PDF</button>
+        <button class="btn" onclick="loadDocs()">Refresh</button>
+      </div>
+    </header>
+
+    <div class="container">
+      <div id="tokenWarn" class="banner banner-warn hidden">
+        <span><strong>Cloudflare Pages belum memiliki Secret <code>GITHUB_TOKEN</code>.</strong> Tambahkan <code>GITHUB_TOKEN</code> di Cloudflare Pages agar Upload & Simpan bekerja dari browser mana saja.</span>
+        <a class="btn btn-primary" href="https://dash.cloudflare.com/12088c5c8bf3b0b6e82850bf654516a9/pages/view/warannotate/settings/environment-variables" target="_blank">Buka Cloudflare Settings</a>
+      </div>
+      <div id="errorBanner" class="banner banner-err hidden"></div>
+
+      <div class="stats">
+        <div class="stat-card"><div class="stat-label">Total PDF</div><div id="statTotal" class="stat-val">0</div></div>
+        <div class="stat-card" style="border-color:rgba(245,158,11,.25);"><div class="stat-label" style="color:#fcd34d;">Baru Masuk</div><div id="statNew" class="stat-val">0</div></div>
+        <div class="stat-card" style="border-color:rgba(16,185,129,.25);"><div class="stat-label" style="color:#6ee7b7;">Sudah Anotate</div><div id="statDone" class="stat-val">0</div></div>
+      </div>
+
+      <div class="controls">
+        <div class="tabs">
+          <button class="tab active" data-filter="all" onclick="setFilter('all', this)">Semua</button>
+          <button class="tab" data-filter="baru_masuk" onclick="setFilter('baru_masuk', this)">Baru Masuk</button>
+          <button class="tab" data-filter="sudah_anotate" onclick="setFilter('sudah_anotate', this)">Sudah Anotate</button>
+        </div>
+        <input id="searchBox" class="search" type="text" placeholder="Cari nama file PDF..." oninput="renderList()" />
+      </div>
+
+      <div id="docList" class="list">
+        <div style="padding:40px;text-align:center;color:#94a3b8;font-size:13px;">Memuat daftar PDF dari GitHub...</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="annotatorView" class="hidden">
+    <header style="padding:10px 16px;">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <button class="btn" onclick="backToDashboard()">← Daftar PDF</button>
+        <strong id="activeTitle" style="font-size:14px;"></strong>
+        <span id="activeStatusBadge" class="badge badge-new">Baru Masuk</span>
+        <span id="dirtyBadge" class="hidden" style="font-size:11px;color:#818cf8;">• Belum disimpan</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <span id="saveMsg" style="font-size:12px;color:#6ee7b7;"></span>
+        <button class="btn" onclick="exportPdf()">Export PDF (Rust WASM)</button>
+        <button class="btn btn-primary" onclick="saveAnnotations()">Simpan ke GitHub</button>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <div class="tool-group" id="toolButtons">
+        <button class="tool-btn" data-tool="select">Pilih</button>
+        <button class="tool-btn active" data-tool="highlight">Highlight</button>
+        <button class="tool-btn" data-tool="underline">Underline</button>
+        <button class="tool-btn" data-tool="strikethrough">Coret</button>
+        <button class="tool-btn" data-tool="pen">Pena</button>
+        <button class="tool-btn" data-tool="rect">Kotak</button>
+        <button class="tool-btn" data-tool="circle">Lingkaran</button>
+        <button class="tool-btn" data-tool="arrow">Panah</button>
+        <button class="tool-btn" data-tool="text">Teks</button>
+        <button class="tool-btn" data-tool="note">Note</button>
+        <button class="tool-btn" data-tool="stamp">Stempel</button>
+        <select id="stampSelect" class="hidden" style="background:#1e293b;border:1px solid #334155;border-radius:6px;padding:4px 6px;font-size:11px;">
+          <option value="APPROVED">APPROVED</option>
+          <option value="REVIEWED">REVIEWED</option>
+          <option value="REVISI">REVISI</option>
+          <option value="PENTING">PENTING</option>
+          <option value="CONFIDENTIAL">CONFIDENTIAL</option>
+        </select>
+      </div>
+
+      <div class="tool-group">
+        <div id="colorPalette" style="display:flex;gap:6px;padding:0 8px;"></div>
+        <select id="strokeSelect" style="background:#1e293b;border:1px solid #334155;border-radius:6px;padding:4px 6px;font-size:11px;">
+          <option value="1.5">1.5px</option>
+          <option value="2.5" selected>2.5px</option>
+          <option value="4">4px</option>
+          <option value="6">6px</option>
+        </select>
+        <button class="tool-btn" onclick="undo()">Undo</button>
+        <button class="tool-btn" onclick="redo()">Redo</button>
+        <button class="tool-btn" onclick="changeZoom(-0.15)">-</button>
+        <span id="zoomLabel" style="font-size:11px;min-width:38px;text-align:center;">125%</span>
+        <button class="tool-btn" onclick="changeZoom(0.15)">+</button>
+      </div>
+    </div>
+
+    <div class="workspace">
+      <div id="pagesArea" class="pages-area"></div>
+      <aside class="sidebar">
+        <div class="sidebar-head">Daftar Anotasi (<span id="annCount">0</span>)</div>
+        <div id="editorBox" class="editor-box hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span id="editorTitle" style="font-size:12px;font-weight:700;color:#a5b4fc;">Edit</span>
+            <button class="btn btn-danger" style="padding:3px 8px;font-size:11px;" onclick="deleteSelected()">Hapus</button>
+          </div>
+          <textarea id="editorText" rows="3" placeholder="Tambahkan catatan / teks..."></textarea>
+        </div>
+        <div id="annList" class="sidebar-list"></div>
+      </aside>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as pdfjsLib from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.min.mjs';
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.worker.min.mjs';
+
+    const API_BASE = location.hostname.endsWith('.pages.dev') ? '/api' : 'https://warannotate.pages.dev/api';
+    const COLORS = ['#facc15', '#22c55e', '#38bdf8', '#f43f5e', '#a855f7', '#fb923c', '#0f172a'];
+    const TOOL_NAMES = {
+      highlight: 'Highlight', underline: 'Underline', strikethrough: 'Coret',
+      pen: 'Pena', rect: 'Kotak', circle: 'Lingkaran', arrow: 'Panah',
+      text: 'Teks', note: 'Sticky Note', stamp: 'Stempel'
+    };
+
+    let docs = [];
+    let currentFilter = 'all';
+    let activeItem = null;
+    let activeRawBytes = null;
+    let pdfDoc = null;
+    let scale = 1.25;
+    let activeTool = 'highlight';
+    let activeColor = COLORS[0];
+    let annotations = [];
+    let history = [[]];
+    let historyIdx = 0;
+    let selectedId = null;
+    let annSha = null;
+
+    function uint8ToBase64(bytes) {
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      }
+      return btoa(bin);
+    }
+
+    function utf8ToBase64(str) {
+      return uint8ToBase64(new TextEncoder().encode(str));
+    }
+
+    function base64ToUtf8(b64) {
+      const bin = atob(b64.replace(/\s/g, ''));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    }
+
+    const pal = document.getElementById('colorPalette');
+    COLORS.forEach(c => {
+      const btn = document.createElement('button');
+      btn.className = 'color-dot' + (c === activeColor ? ' active' : '');
+      btn.style.background = c;
+      btn.onclick = () => {
+        activeColor = c;
+        document.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active'));
+        btn.classList.add('active');
+      };
+      pal.appendChild(btn);
+    });
+
+    document.querySelectorAll('#toolButtons .tool-btn').forEach(btn => {
+      btn.onclick = () => {
+        activeTool = btn.dataset.tool;
+        document.querySelectorAll('#toolButtons .tool-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('stampSelect').classList.toggle('hidden', activeTool !== 'stamp');
+      };
+    });
+
+    function showErr(msg) {
+      const b = document.getElementById('errorBanner');
+      if (!msg) { b.classList.add('hidden'); return; }
+      b.textContent = msg;
+      b.classList.remove('hidden');
+    }
+
+    document.getElementById('fileInput').onchange = async (e) => {
+      const files = e.target.files;
+      if (!files.length) return;
+      showErr(null);
+      try {
+        for (const f of files) {
+          if (!f.name.toLowerCase().endsWith('.pdf')) throw new Error(`File ${f.name} bukan PDF.`);
+          const bytes = new Uint8Array(await f.arrayBuffer());
+          const targetPath = `pdfs/${f.name}`;
+          let sha;
+          const check = await fetch(`${API_BASE}/contents?path=${encodeURIComponent(targetPath)}`);
+          if (check.ok) sha = (await check.json()).sha;
+          const res = await fetch(`${API_BASE}/contents`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              path: targetPath,
+              message: `Upload PDF: ${f.name}`,
+              content: uint8ToBase64(bytes),
+              ...(sha ? { sha } : {})
+            })
+          });
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || 'Upload gagal');
+        }
+        await loadDocs();
+      } catch (err) {
+        showErr(err.message);
+      } finally {
+        e.target.value = '';
+      }
+    };
+
+    window.loadDocs = async () => {
+      showErr(null);
+      try {
+        const [hRes, dRes] = await Promise.all([
+          fetch(`${API_BASE}/health`).catch(() => null),
+          fetch(`${API_BASE}/contents?path=pdfs`)
+        ]);
+        if (hRes && hRes.ok) {
+          const health = await hRes.json();
+          document.getElementById('tokenWarn').classList.toggle('hidden', Boolean(health.hasToken));
+        }
+        if (dRes.status === 404) { docs = []; renderList(); return; }
+        if (!dRes.ok) throw new Error('Gagal membaca daftar PDF');
+        const entries = await dRes.json();
+        const pdfs = (Array.isArray(entries) ? entries : []).filter(x => x.type === 'file' && x.name.toLowerCase().endsWith('.pdf'));
+
+        const annMap = new Map();
+        const annRes = await fetch(`${API_BASE}/contents?path=${encodeURIComponent('pdfs/.annotations')}`);
+        if (annRes.ok) {
+          const annList = await annRes.json();
+          if (Array.isArray(annList)) {
+            await Promise.all(annList.filter(a => a.name.endsWith('.json')).map(async a => {
+              try {
+                const fr = await fetch(`${API_BASE}/contents?path=${encodeURIComponent(a.path)}`);
+                if (fr.ok) {
+                  const fj = await fr.json();
+                  if (fj.content) {
+                    const parsed = JSON.parse(base64ToUtf8(fj.content));
+                    annMap.set(a.name.replace(/\.json$/i, ''), { sha: fj.sha, payload: parsed });
+                  }
+                }
+              } catch {}
+            }));
+          }
+        }
+
+        docs = pdfs.map(f => {
+          const ann = annMap.get(f.name);
+          const count = ann?.payload?.annotations?.length || 0;
+          return {
+            name: f.name, path: f.path, sha: f.sha, size: f.size,
+            status: (ann?.payload?.status === 'sudah_anotate' || count > 0) ? 'sudah_anotate' : 'baru_masuk',
+            annotationCount: count,
+            annotationSha: ann?.sha
+          };
+        });
+        renderList();
+      } catch (err) {
+        showErr(err.message);
+      }
+    };
+
+    window.setFilter = (f, el) => {
+      currentFilter = f;
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      el.classList.add('active');
+      renderList();
+    };
+
+    window.renderList = () => {
+      const q = document.getElementById('searchBox').value.toLowerCase();
+      document.getElementById('statTotal').textContent = docs.length;
+      document.getElementById('statNew').textContent = docs.filter(d => d.status === 'baru_masuk').length;
+      document.getElementById('statDone').textContent = docs.filter(d => d.status === 'sudah_anotate').length;
+
+      const filtered = docs.filter(d =>
+        (currentFilter === 'all' || d.status === currentFilter) &&
+        d.name.toLowerCase().includes(q)
+      );
+
+      const listEl = document.getElementById('docList');
+      if (!filtered.length) {
+        listEl.innerHTML = '<div style="padding:40px;text-align:center;color:#94a3b8;font-size:13px;">Belum ada file PDF di repositori andiarman/WARannotate.</div>';
+        return;
+      }
+
+      listEl.innerHTML = '';
+      filtered.forEach(item => {
+        const row = document.createElement('div');
+        row.className = 'row';
+        const badge = item.status === 'sudah_anotate'
+          ? `<span class="badge badge-done">Sudah Anotate (${item.annotationCount})</span>`
+          : `<span class="badge badge-new">Baru Masuk</span>`;
+        row.innerHTML = `
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:14px;">${item.name}</strong>
+              ${badge}
+            </div>
+            <div style="font-size:11px;color:#64748b;margin-top:4px;">${(item.size/1024).toFixed(1)} KB • ${item.path}</div>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-primary">Buka & Anotasi</button>
+            <button class="btn btn-danger">Hapus</button>
+          </div>
+        `;
+        const [openBtn, delBtn] = row.querySelectorAll('button');
+        openBtn.onclick = () => openPdf(item);
+        delBtn.onclick = () => deletePdf(item);
+        listEl.appendChild(row);
+      });
+    };
+
+    async function deletePdf(item) {
+      if (!confirm(`Hapus ${item.name} dari GitHub?`)) return;
+      const res = await fetch(`${API_BASE}/contents`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: item.path, message: `Delete PDF: ${item.name}`, sha: item.sha })
+      });
+      if (!res.ok) return showErr((await res.json().catch(() => ({}))).message || 'Gagal menghapus');
+      loadDocs();
+    }
+
+    async function openPdf(item) {
+      activeItem = item;
+      document.getElementById('dashboardView').classList.add('hidden');
+      document.getElementById('annotatorView').classList.remove('hidden');
+      document.getElementById('activeTitle').textContent = item.name;
+      document.getElementById('pagesArea').innerHTML = '<div style="text-align:center;padding:60px;color:#94a3b8;">Merender PDF...</div>';
+
+      const [rawRes, annRes] = await Promise.all([
+        fetch(`${API_BASE}/raw?path=${encodeURIComponent(item.path)}`),
+        fetch(`${API_BASE}/contents?path=${encodeURIComponent('pdfs/.annotations/' + item.name + '.json')}`)
+      ]);
+      activeRawBytes = new Uint8Array(await rawRes.arrayBuffer());
+      annotations = [];
+      annSha = item.annotationSha || null;
+      if (annRes.ok) {
+        const aj = await annRes.json();
+        annSha = aj.sha;
+        if (aj.content) annotations = JSON.parse(base64ToUtf8(aj.content)).annotations || [];
+      }
+      history = [JSON.parse(JSON.stringify(annotations))];
+      historyIdx = 0;
+      selectedId = null;
+      document.getElementById('dirtyBadge').classList.add('hidden');
+
+      pdfDoc = await pdfjsLib.getDocument({ data: new Uint8Array(activeRawBytes) }).promise;
+      await renderPages();
+      renderSidebar();
+    }
+
+    window.backToDashboard = () => {
+      document.getElementById('annotatorView').classList.add('hidden');
+      document.getElementById('dashboardView').classList.remove('hidden');
+      loadDocs();
+    };
+
+    window.changeZoom = async (delta) => {
+      scale = Math.max(0.6, Math.min(2.5, +(scale + delta).toFixed(2)));
+      document.getElementById('zoomLabel').textContent = Math.round(scale * 100) + '%';
+      await renderPages();
+    };
+
+    function commit(next) {
+      annotations = next;
+      history = history.slice(0, historyIdx + 1);
+      history.push(JSON.parse(JSON.stringify(next)));
+      historyIdx++;
+      document.getElementById('dirtyBadge').classList.remove('hidden');
+      renderOverlays();
+      renderSidebar();
+    }
+
+    window.undo = () => { if (historyIdx > 0) { historyIdx--; annotations = JSON.parse(JSON.stringify(history[historyIdx])); renderOverlays(); renderSidebar(); } };
+    window.redo = () => { if (historyIdx < history.length - 1) { historyIdx++; annotations = JSON.parse(JSON.stringify(history[historyIdx])); renderOverlays(); renderSidebar(); } };
+
+    async function renderPages() {
+      const area = document.getElementById('pagesArea');
+      area.innerHTML = '';
+      for (let p = 1; p <= pdfDoc.numPages; p++) {
+        const page = await pdfDoc.getPage(p);
+        const vp = page.getViewport({ scale });
+        const dpr = window.devicePixelRatio || 1;
+        const wrap = document.createElement('div');
+        wrap.className = 'page-wrap';
+        wrap.dataset.page = p;
+        wrap.style.width = vp.width + 'px';
+        wrap.style.height = vp.height + 'px';
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.floor(vp.width * dpr);
+        canvas.height = Math.floor(vp.height * dpr);
+        canvas.style.width = vp.width + 'px';
+        canvas.style.height = vp.height + 'px';
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('width', vp.width);
+        svg.setAttribute('height', vp.height);
+        attachSvgEvents(svg, p);
+
+        wrap.appendChild(canvas);
+        wrap.appendChild(svg);
+        area.appendChild(wrap);
+      }
+      renderOverlays();
+    }
+
+    function attachSvgEvents(svg, pageNum) {
+      let drawing = false, start = null, cur = null, penPts = [];
+      const norm = (e) => {
+        const r = svg.getBoundingClientRect();
+        return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) };
+      };
+
+      svg.onpointerdown = (e) => {
+        if (e.button !== 0) return;
+        if (activeTool === 'select') { if (e.target === svg) { selectedId = null; renderOverlays(); renderSidebar(); } return; }
+        const pt = norm(e), now = new Date().toISOString();
+
+        if (activeTool === 'note') {
+          const id = 'ann_' + Date.now(); selectedId = id;
+          commit([...annotations, { id, page: pageNum, type: 'note', color: activeColor, x: pt.x, y: pt.y, width: 0.03, height: 0.03, text: '', author: 'Andi', createdAt: now, updatedAt: now }]);
+          return;
+        }
+        if (activeTool === 'stamp') {
+          const id = 'ann_' + Date.now(); selectedId = id;
+          commit([...annotations, { id, page: pageNum, type: 'stamp', color: activeColor, x: pt.x, y: pt.y, width: 0.18, height: 0.04, stampLabel: document.getElementById('stampSelect').value, author: 'Andi', createdAt: now, updatedAt: now }]);
+          return;
+        }
+        if (activeTool === 'text') {
+          const box = document.createElement('div');
+          box.className = 'inline-text-box';
+          box.style.left = (pt.x * 100) + '%'; box.style.top = (pt.y * 100) + '%';
+          box.innerHTML = `<textarea rows="2" placeholder="Ketik teks..."></textarea><div style="display:flex;justify-content:flex-end;gap:6px;margin-top:6px;"><button class="btn" style="padding:3px 8px;">Batal</button><button class="btn btn-primary" style="padding:3px 8px;">Tambah</button></div>`;
+          const ta = box.querySelector('textarea');
+          const [cBtn, aBtn] = box.querySelectorAll('button');
+          cBtn.onclick = () => box.remove();
+          aBtn.onclick = () => {
+            if (ta.value.trim()) {
+              const id = 'ann_' + Date.now(); selectedId = id;
+              commit([...annotations, { id, page: pageNum, type: 'text', color: activeColor, x: pt.x, y: pt.y, width: 0.25, height: 0.05, text: ta.value.trim(), fontSize: 14, author: 'Andi', createdAt: now, updatedAt: now }]);
+            }
+            box.remove();
+          };
+          svg.parentElement.appendChild(box); ta.focus(); return;
+        }
+
+        svg.setPointerCapture(e.pointerId);
+        drawing = true; start = pt; cur = pt;
+        if (activeTool === 'pen') penPts = [pt];
+      };
+
+      svg.onpointermove = (e) => { if (!drawing) return; cur = norm(e); if (activeTool === 'pen') penPts.push(cur); };
+      svg.onpointerup = () => {
+        if (!drawing) return; drawing = false;
+        const now = new Date().toISOString(), sw = parseFloat(document.getElementById('strokeSelect').value), id = 'ann_' + Date.now();
+        if (activeTool === 'pen' && penPts.length >= 2) {
+          selectedId = id; commit([...annotations, { id, page: pageNum, type: 'pen', color: activeColor, strokeWidth: sw, x: 0, y: 0, width: 1, height: 1, points: penPts, author: 'Andi', createdAt: now, updatedAt: now }]);
+        } else if (activeTool === 'arrow') {
+          if (Math.hypot(cur.x - start.x, cur.y - start.y) > 0.01) {
+            selectedId = id; commit([...annotations, { id, page: pageNum, type: 'arrow', color: activeColor, strokeWidth: sw, x: start.x, y: start.y, x2: cur.x, y2: cur.y, width: Math.abs(cur.x - start.x), height: Math.abs(cur.y - start.y), author: 'Andi', createdAt: now, updatedAt: now }]);
+          }
+        } else {
+          const x = Math.min(start.x, cur.x), y = Math.min(start.y, cur.y), width = Math.abs(cur.x - start.x), height = Math.abs(cur.y - start.y);
+          if (width > 0.008 && height > 0.005) {
+            selectedId = id; commit([...annotations, { id, page: pageNum, type: activeTool, color: activeColor, strokeWidth: sw, opacity: activeTool === 'highlight' ? 0.35 : 0.95, x, y, width, height, author: 'Andi', createdAt: now, updatedAt: now }]);
+          }
+        }
+      };
+    }
+
+    function renderOverlays() {
+      document.querySelectorAll('.page-wrap').forEach(wrap => {
+        const p = Number(wrap.dataset.page), svg = wrap.querySelector('svg'), w = wrap.clientWidth, h = wrap.clientHeight;
+        svg.innerHTML = '';
+        annotations.filter(a => a.page === p).forEach(a => {
+          const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+          g.style.cursor = 'pointer';
+          g.onclick = (e) => { e.stopPropagation(); selectedId = a.id; renderOverlays(); renderSidebar(); };
+          const px = a.x * w, py = a.y * h, pw = a.width * w, ph = a.height * h, sw = (a.strokeWidth || 2) * scale;
+          if (a.type === 'highlight') g.innerHTML = `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" fill="${a.color}" fill-opacity="0.35" rx="2"/>`;
+          else if (a.type === 'underline') g.innerHTML = `<line x1="${px}" y1="${py+ph}" x2="${px+pw}" y2="${py+ph}" stroke="${a.color}" stroke-width="${sw}"/>`;
+          else if (a.type === 'strikethrough') g.innerHTML = `<line x1="${px}" y1="${py+ph/2}" x2="${px+pw}" y2="${py+ph/2}" stroke="${a.color}" stroke-width="${sw}"/>`;
+          else if (a.type === 'rect') g.innerHTML = `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" fill="none" stroke="${a.color}" stroke-width="${sw}"/>`;
+          else if (a.type === 'circle') g.innerHTML = `<ellipse cx="${px+pw/2}" cy="${py+ph/2}" rx="${pw/2}" ry="${ph/2}" fill="none" stroke="${a.color}" stroke-width="${sw}"/>`;
+          else if (a.type === 'arrow') {
+            const ex = (a.x2 ?? a.x + a.width) * w, ey = (a.y2 ?? a.y + a.height) * h, ang = Math.atan2(ey - py, ex - px), hl = 12 * scale;
+            g.innerHTML = `<line x1="${px}" y1="${py}" x2="${ex}" y2="${ey}" stroke="${a.color}" stroke-width="${sw}"/><polygon points="${ex},${ey} ${ex-hl*Math.cos(ang-Math.PI/6)},${ey-hl*Math.sin(ang-Math.PI/6)} ${ex-hl*Math.cos(ang+Math.PI/6)},${ey-hl*Math.sin(ang+Math.PI/6)}" fill="${a.color}"/>`;
+          } else if (a.type === 'pen' && a.points?.length) {
+            g.innerHTML = `<path d="${a.points.map((pt, i) => `${i===0?'M':'L'} ${pt.x*w} ${pt.y*h}`).join(' ')}" fill="none" stroke="${a.color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`;
+          } else if (a.type === 'text') {
+            const fs = (a.fontSize || 14) * scale;
+            g.innerHTML = `<text x="${px}" y="${py+fs}" fill="${a.color}" font-size="${fs}" font-weight="600">${a.text || ''}</text>`;
+          } else if (a.type === 'stamp') {
+            const lbl = a.stampLabel || 'APPROVED', rw = Math.max(96, lbl.length * 10 + 22) * scale, rh = 28 * scale;
+            g.innerHTML = `<rect x="${px}" y="${py}" width="${rw}" height="${rh}" fill="${a.color}" fill-opacity="0.14" stroke="${a.color}" stroke-width="${2*scale}" rx="${4*scale}"/><text x="${px+rw/2}" y="${py+rh/2+4*scale}" text-anchor="middle" fill="${a.color}" font-size="${12*scale}" font-weight="800">${lbl}</text>`;
+          } else if (a.type === 'note') {
+            const r = 12 * scale;
+            g.innerHTML = `<circle cx="${px+r}" cy="${py+r}" r="${r}" fill="${a.color}" stroke="#0f172a" stroke-width="${1.5*scale}"/><text x="${px+r}" y="${py+r+4*scale}" text-anchor="middle" fill="#0f172a" font-size="${11*scale}" font-weight="800">N</text>`;
+          }
+          svg.appendChild(g);
+        });
+      });
+
+      const badge = document.getElementById('activeStatusBadge');
+      badge.className = annotations.length > 0 ? 'badge badge-done' : 'badge badge-new';
+      badge.textContent = annotations.length > 0 ? `Sudah Anotate (${annotations.length})` : 'Baru Masuk';
+    }
+
+    function renderSidebar() {
+      document.getElementById('annCount').textContent = annotations.length;
+      const sel = annotations.find(a => a.id === selectedId);
+      const ed = document.getElementById('editorBox');
+      if (sel) {
+        ed.classList.remove('hidden');
+        document.getElementById('editorTitle').textContent = `${TOOL_NAMES[sel.type] || sel.type} (Hal. ${sel.page})`;
+        const ta = document.getElementById('editorText');
+        ta.value = (sel.type === 'text' || sel.type === 'note') ? (sel.text || '') : (sel.comment || '');
+        ta.oninput = () => {
+          annotations = annotations.map(a => a.id === sel.id ? { ...a, ...(sel.type === 'text' || sel.type === 'note' ? { text: ta.value } : { comment: ta.value }), updatedAt: new Date().toISOString() } : a);
+          document.getElementById('dirtyBadge').classList.remove('hidden');
+          renderOverlays();
+        };
+      } else ed.classList.add('hidden');
+
+      const list = document.getElementById('annList');
+      list.innerHTML = '';
+      annotations.forEach(a => {
+        const card = document.createElement('div');
+        card.className = 'ann-card' + (a.id === selectedId ? ' selected' : '');
+        card.innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="font-weight:600;display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:${a.color};display:inline-block;"></span>${TOOL_NAMES[a.type] || a.type}</span><span style="color:#94a3b8;">Hal. ${a.page}</span></div><div style="color:#94a3b8;">${a.text || a.comment || a.stampLabel || '(Tanpa catatan)'}</div>`;
+        card.onclick = () => { selectedId = a.id; renderOverlays(); renderSidebar(); };
+        list.appendChild(card);
+      });
+    }
+
+    window.deleteSelected = () => {
+      if (!selectedId) return;
+      const next = annotations.filter(a => a.id !== selectedId);
+      selectedId = null;
+      commit(next);
+    };
+
+    window.saveAnnotations = async () => {
+      if (!activeItem) return;
+      const msg = document.getElementById('saveMsg');
+      msg.textContent = 'Menyimpan (Rust WASM)...';
+      try {
+        const payload = {
+          fileName: activeItem.name,
+          fileSha: activeItem.sha,
+          status: annotations.length > 0 ? 'sudah_anotate' : 'baru_masuk',
+          updatedAt: new Date().toISOString(),
+          updatedBy: 'Andi',
+          annotations
+        };
+        const annPath = `pdfs/.annotations/${activeItem.name}.json`;
+        const res = await fetch(`${API_BASE}/contents`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            path: annPath,
+            message: `Update annotations for ${activeItem.name}`,
+            content: utf8ToBase64(JSON.stringify(payload, null, 2)),
+            ...(annSha ? { sha: annSha } : {})
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'Gagal menyimpan');
+        annSha = data.content?.sha || annSha;
+
+        if (window.rustExportAnnotatedPdf && activeRawBytes) {
+          const outBytes = window.rustExportAnnotatedPdf(activeRawBytes, JSON.stringify(annotations));
+          const expPath = `pdfs/annotated/${activeItem.name}`;
+          let expSha;
+          const chk = await fetch(`${API_BASE}/contents?path=${encodeURIComponent(expPath)}`);
+          if (chk.ok) expSha = (await chk.json()).sha;
+          await fetch(`${API_BASE}/contents`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              path: expPath,
+              message: `Export annotated PDF: ${activeItem.name}`,
+              content: uint8ToBase64(outBytes),
+              ...(expSha ? { sha: expSha } : {})
+            })
+          });
+        }
+
+        document.getElementById('dirtyBadge').classList.add('hidden');
+        msg.textContent = 'Tersimpan ke GitHub!';
+        setTimeout(() => msg.textContent = '', 3000);
+      } catch (err) {
+        msg.textContent = err.message;
+      }
+    };
+
+    window.exportPdf = () => {
+      if (!activeItem || !activeRawBytes || !window.rustExportAnnotatedPdf) return;
+      const outBytes = window.rustExportAnnotatedPdf(activeRawBytes, JSON.stringify(annotations));
+      const blob = new Blob([outBytes], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = activeItem.name.replace(/\.pdf$/i, '') + '_annotated.pdf';
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+
+    loadDocs();
+  </script>
+</body>
 </html>

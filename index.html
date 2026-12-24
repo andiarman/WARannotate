@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>WARannotate — Rust WASM PDF Annotator</title>
   <link data-trunk rel="rust" data-wasm-opt="z" />
+  <link data-trunk rel="copy-dir" href="skp" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.min.mjs" type="module"></script>
   <style>
     :root {
@@ -323,7 +324,7 @@
       b.classList.remove('hidden');
     }
 
-    const EXT_3D = ['.glb', '.gltf', '.obj', '.stl', '.dae'];
+    const EXT_3D = ['.skp', '.glb', '.gltf', '.obj', '.stl', '.dae'];
     function is3dFile(name) {
       const lower = name.toLowerCase();
       return EXT_3D.some(ext => lower.endsWith(ext));
@@ -338,11 +339,7 @@
       showErr(null);
       try {
         for (const f of files) {
-          const lower = f.name.toLowerCase();
-          if (lower.endsWith('.skp')) {
-            throw new Error(`File "${f.name}" berformat .skp (biner tertutup SketchUp). Di SketchUp, klik File → Export → 3D Model dan pilih .glb / .obj / .dae / .stl agar bisa di-render & di-anotasi 3D di web.`);
-          }
-          if (!isSupportedFile(f.name)) throw new Error(`Format "${f.name}" tidak didukung. Gunakan PDF atau 3D (.glb, .gltf, .obj, .stl, .dae).`);
+          if (!isSupportedFile(f.name)) throw new Error(`Format "${f.name}" tidak didukung. Gunakan PDF atau 3D (.skp, .glb, .gltf, .obj, .stl, .dae).`);
           const bytes = new Uint8Array(await f.arrayBuffer());
           const targetPath = `pdfs/${f.name}`;
           let sha;
@@ -784,8 +781,79 @@
       scene.add(annGroup);
 
       const lower = item.name.toLowerCase();
+      function buildThreeFromSkp(skp) {
+        const mats = Array.isArray(skp.materials) ? skp.materials : [];
+        const getColor = (matIdx, fallback) => {
+          const m = matIdx != null ? mats[matIdx] : null;
+          if (m && Array.isArray(m.color) && m.color.length >= 3) {
+            return [m.color[0] / 255, m.color[1] / 255, m.color[2] / 255];
+          }
+          return fallback || [0.85, 0.87, 0.9];
+        };
+
+        const buildDef = (defIdx, depth, inheritColor) => {
+          const d = skp.defs[defIdx];
+          if (!d || depth > 48) return null;
+          const grp = new THREE.Group();
+
+          const faces = (d.faces || []).filter(f => !f.hidden && Array.isArray(f.outer) && f.outer.length >= 3);
+          if (faces.length) {
+            const positions = [];
+            const colors = [];
+            for (const f of faces) {
+              const c = getColor(f.front, inheritColor);
+              const pts = f.outer;
+              const v0 = pts[0];
+              for (let i = 1; i + 1 < pts.length; i++) {
+                const v1 = pts[i], v2 = pts[i + 1];
+                positions.push(v0[0], v0[1], v0[2], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
+                colors.push(c[0], c[1], c[2], c[0], c[1], c[2], c[0], c[1], c[2]);
+              }
+            }
+            if (positions.length) {
+              const geo = new THREE.BufferGeometry();
+              geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+              geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+              geo.computeVertexNormals();
+              const mat = new THREE.MeshStandardMaterial({
+                vertexColors: true,
+                roughness: 0.55,
+                metalness: 0.08,
+                side: THREE.DoubleSide
+              });
+              grp.add(new THREE.Mesh(geo, mat));
+            }
+          }
+
+          for (const inst of d.insts || []) {
+            if (inst.hidden) continue;
+            const instColor = inst.material != null ? getColor(inst.material, inheritColor) : inheritColor;
+            const child = buildDef(inst.def, depth + 1, instColor);
+            if (!child) continue;
+            if (Array.isArray(inst.m) && inst.m.length === 16) {
+              const mat4 = new THREE.Matrix4().fromArray(inst.m);
+              child.applyMatrix4(mat4);
+            }
+            grp.add(child);
+          }
+          return grp;
+        };
+
+        const root = buildDef(skp.root, 0, [0.85, 0.87, 0.9]) || new THREE.Group();
+        // SketchUp is Z-up, Three.js is Y-up
+        const wrapper = new THREE.Group();
+        root.rotation.x = -Math.PI / 2;
+        wrapper.add(root);
+        return wrapper;
+      }
+
       let obj3d = null;
-      if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
+      if (lower.endsWith('.skp')) {
+        document.getElementById('loading3dOverlay').textContent = 'Membaca file SketchUp (.skp)...';
+        const { readSkp } = await import('./skp/read.js');
+        const skp = await readSkp(new Uint8Array(buf));
+        obj3d = buildThreeFromSkp(skp);
+      } else if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
         const gltf = await new GLTFLoader().parseAsync(buf, '');
         obj3d = gltf.scene;
       } else if (lower.endsWith('.obj')) {
@@ -1277,8 +1345,79 @@
       scene.add(annGroup);
 
       const lower = item.name.toLowerCase();
+      function buildThreeFromSkp(skp) {
+        const mats = Array.isArray(skp.materials) ? skp.materials : [];
+        const getColor = (matIdx, fallback) => {
+          const m = matIdx != null ? mats[matIdx] : null;
+          if (m && Array.isArray(m.color) && m.color.length >= 3) {
+            return [m.color[0] / 255, m.color[1] / 255, m.color[2] / 255];
+          }
+          return fallback || [0.85, 0.87, 0.9];
+        };
+
+        const buildDef = (defIdx, depth, inheritColor) => {
+          const d = skp.defs[defIdx];
+          if (!d || depth > 48) return null;
+          const grp = new THREE.Group();
+
+          const faces = (d.faces || []).filter(f => !f.hidden && Array.isArray(f.outer) && f.outer.length >= 3);
+          if (faces.length) {
+            const positions = [];
+            const colors = [];
+            for (const f of faces) {
+              const c = getColor(f.front, inheritColor);
+              const pts = f.outer;
+              const v0 = pts[0];
+              for (let i = 1; i + 1 < pts.length; i++) {
+                const v1 = pts[i], v2 = pts[i + 1];
+                positions.push(v0[0], v0[1], v0[2], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
+                colors.push(c[0], c[1], c[2], c[0], c[1], c[2], c[0], c[1], c[2]);
+              }
+            }
+            if (positions.length) {
+              const geo = new THREE.BufferGeometry();
+              geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+              geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+              geo.computeVertexNormals();
+              const mat = new THREE.MeshStandardMaterial({
+                vertexColors: true,
+                roughness: 0.55,
+                metalness: 0.08,
+                side: THREE.DoubleSide
+              });
+              grp.add(new THREE.Mesh(geo, mat));
+            }
+          }
+
+          for (const inst of d.insts || []) {
+            if (inst.hidden) continue;
+            const instColor = inst.material != null ? getColor(inst.material, inheritColor) : inheritColor;
+            const child = buildDef(inst.def, depth + 1, instColor);
+            if (!child) continue;
+            if (Array.isArray(inst.m) && inst.m.length === 16) {
+              const mat4 = new THREE.Matrix4().fromArray(inst.m);
+              child.applyMatrix4(mat4);
+            }
+            grp.add(child);
+          }
+          return grp;
+        };
+
+        const root = buildDef(skp.root, 0, [0.85, 0.87, 0.9]) || new THREE.Group();
+        // SketchUp is Z-up, Three.js is Y-up
+        const wrapper = new THREE.Group();
+        root.rotation.x = -Math.PI / 2;
+        wrapper.add(root);
+        return wrapper;
+      }
+
       let obj3d = null;
-      if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
+      if (lower.endsWith('.skp')) {
+        document.getElementById('loading3dOverlay').textContent = 'Membaca file SketchUp (.skp)...';
+        const { readSkp } = await import('./skp/read.js');
+        const skp = await readSkp(new Uint8Array(buf));
+        obj3d = buildThreeFromSkp(skp);
+      } else if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
         const gltf = await new GLTFLoader().parseAsync(buf, '');
         obj3d = gltf.scene;
       } else if (lower.endsWith('.obj')) {
@@ -2367,8 +2506,79 @@
       scene.add(annGroup);
 
       const lower = item.name.toLowerCase();
+      function buildThreeFromSkp(skp) {
+        const mats = Array.isArray(skp.materials) ? skp.materials : [];
+        const getColor = (matIdx, fallback) => {
+          const m = matIdx != null ? mats[matIdx] : null;
+          if (m && Array.isArray(m.color) && m.color.length >= 3) {
+            return [m.color[0] / 255, m.color[1] / 255, m.color[2] / 255];
+          }
+          return fallback || [0.85, 0.87, 0.9];
+        };
+
+        const buildDef = (defIdx, depth, inheritColor) => {
+          const d = skp.defs[defIdx];
+          if (!d || depth > 48) return null;
+          const grp = new THREE.Group();
+
+          const faces = (d.faces || []).filter(f => !f.hidden && Array.isArray(f.outer) && f.outer.length >= 3);
+          if (faces.length) {
+            const positions = [];
+            const colors = [];
+            for (const f of faces) {
+              const c = getColor(f.front, inheritColor);
+              const pts = f.outer;
+              const v0 = pts[0];
+              for (let i = 1; i + 1 < pts.length; i++) {
+                const v1 = pts[i], v2 = pts[i + 1];
+                positions.push(v0[0], v0[1], v0[2], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
+                colors.push(c[0], c[1], c[2], c[0], c[1], c[2], c[0], c[1], c[2]);
+              }
+            }
+            if (positions.length) {
+              const geo = new THREE.BufferGeometry();
+              geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+              geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+              geo.computeVertexNormals();
+              const mat = new THREE.MeshStandardMaterial({
+                vertexColors: true,
+                roughness: 0.55,
+                metalness: 0.08,
+                side: THREE.DoubleSide
+              });
+              grp.add(new THREE.Mesh(geo, mat));
+            }
+          }
+
+          for (const inst of d.insts || []) {
+            if (inst.hidden) continue;
+            const instColor = inst.material != null ? getColor(inst.material, inheritColor) : inheritColor;
+            const child = buildDef(inst.def, depth + 1, instColor);
+            if (!child) continue;
+            if (Array.isArray(inst.m) && inst.m.length === 16) {
+              const mat4 = new THREE.Matrix4().fromArray(inst.m);
+              child.applyMatrix4(mat4);
+            }
+            grp.add(child);
+          }
+          return grp;
+        };
+
+        const root = buildDef(skp.root, 0, [0.85, 0.87, 0.9]) || new THREE.Group();
+        // SketchUp is Z-up, Three.js is Y-up
+        const wrapper = new THREE.Group();
+        root.rotation.x = -Math.PI / 2;
+        wrapper.add(root);
+        return wrapper;
+      }
+
       let obj3d = null;
-      if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
+      if (lower.endsWith('.skp')) {
+        document.getElementById('loading3dOverlay').textContent = 'Membaca file SketchUp (.skp)...';
+        const { readSkp } = await import('./skp/read.js');
+        const skp = await readSkp(new Uint8Array(buf));
+        obj3d = buildThreeFromSkp(skp);
+      } else if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
         const gltf = await new GLTFLoader().parseAsync(buf, '');
         obj3d = gltf.scene;
       } else if (lower.endsWith('.obj')) {

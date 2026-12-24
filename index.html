@@ -149,7 +149,7 @@
   <div id="annotatorView" class="hidden">
     <header style="padding:10px 16px;">
       <div style="display:flex;align-items:center;gap:10px;">
-        <button class="btn" onclick="backToDashboard()">â† Daftar PDF</button>
+        <button class="btn" onclick="backToDashboard()">&larr; Daftar PDF</button>
         <strong id="activeTitle" style="font-size:14px;"></strong>
         <span id="activeStatusBadge" class="badge badge-new">Baru Masuk</span>
         <span id="dirtyBadge" class="hidden" style="font-size:11px;color:#818cf8;">â€¢ Belum disimpan</span>
@@ -178,7 +178,7 @@
         <button class="tool-btn" data-tool="text">Teks</button>
         <button class="tool-btn" data-tool="note">Note</button>
         <button class="tool-btn" data-tool="stamp">Stempel</button>
-        <select id="stampSelect" class="hidden" style="background:#1e293b;border:1px solid #334155;border-radius:6px;padding:4px 6px;font-size:11px;">
+        <select id="stampSelect" class="hidden" style="background:var(--disc);border:1px solid var(--border);color:var(--text);border-radius:999px;padding:5px 10px;font-size:11px;">
           <option value="APPROVED">APPROVED</option>
           <option value="REVIEWED">REVIEWED</option>
           <option value="REVISI">REVISI</option>
@@ -189,11 +189,11 @@
 
       <div class="tool-group">
         <div id="colorPalette" style="display:flex;gap:6px;padding:0 8px;"></div>
-        <select id="toolChestSelect" onchange="applyToolChest(this.value)" title="Tool Chest (Preset Alat Favorit)" style="background:#1e293b;border:1px solid #334155;border-radius:6px;padding:4px 6px;font-size:11px;max-width:130px;">
+        <select id="toolChestSelect" onchange="applyToolChest(this.value)" title="Tool Chest (Preset Alat Favorit)" style="background:var(--disc);border:1px solid var(--border);color:var(--text);border-radius:999px;padding:5px 10px;font-size:11px;max-width:130px;">
           <option value="">Tool Chest...</option>
         </select>
         <button class="tool-btn" onclick="saveToToolChest()" title="Simpan alat, warna & ketebalan saat ini ke Tool Chest">+ Preset</button>
-        <select id="strokeSelect" style="background:#1e293b;border:1px solid #334155;border-radius:6px;padding:4px 6px;font-size:11px;">
+        <select id="strokeSelect" style="background:var(--disc);border:1px solid var(--border);color:var(--text);border-radius:999px;padding:5px 10px;font-size:11px;">
           <option value="1.5">1.5px</option>
           <option value="2.5" selected>2.5px</option>
           <option value="4">4px</option>
@@ -212,17 +212,17 @@
       <div class="procraft-dock" title="ProCraft Tablet Dock: Ukuran & Undo/Redo Cepat">
         <span style="font-size:10px;color:#94a3b8;font-weight:700;">SIZE</span>
         <input id="pdfSizeSlider" type="range" min="1" max="10" step="0.5" value="2.5" oninput="syncPdfStroke(this.value)" />
-        <button onclick="undo()" title="Undo (2-jari tap)">â†¶</button>
-        <button onclick="redo()" title="Redo (3-jari tap)">â†·</button>
+        <button onclick="undo()" title="Undo (2-jari tap)">&#8630;</button>
+        <button onclick="redo()" title="Redo (3-jari tap)">&#8631;</button>
       </div>
       <div id="pagesArea" class="pages-area"></div>
       <aside id="pdfSidebar" class="sidebar">
-        <div style="display:flex;border-bottom:1px solid var(--border);background:#0b1220;">
+        <div style="display:flex;border-bottom:1px solid var(--border);background:var(--card);">
           <button id="tabAnns" class="tab active" style="flex:1;border-radius:0;padding:10px;" onclick="switchSideTab('anns')">Anotasi (<span id="annCount">0</span>)</button>
           <button id="tabHist" class="tab" style="flex:1;border-radius:0;padding:10px;" onclick="switchSideTab('hist')">Riwayat (<span id="histCount">1</span>)</button>
         </div>
         <div id="annsPane" style="display:flex;flex-direction:column;flex:1;min-height:0;">
-          <div style="display:flex;gap:4px;padding:8px 12px;border-bottom:1px solid var(--border);background:#0b1220;">
+          <div style="display:flex;gap:4px;padding:8px 12px;border-bottom:1px solid var(--border);background:var(--card);">
             <button class="tab active" data-pfilter="all" onclick="setPunchFilter('all', this)" style="flex:1;padding:4px 6px;font-size:11px;">Semua</button>
             <button class="tab" data-pfilter="open" onclick="setPunchFilter('open', this)" style="flex:1;padding:4px 6px;font-size:11px;">Open</button>
             <button class="tab" data-pfilter="resolved" onclick="setPunchFilter('resolved', this)" style="flex:1;padding:4px 6px;font-size:11px;">Resolved</button>
@@ -256,7 +256,7 @@
   <div id="viewer3dView" class="hidden" style="display:flex;flex-direction:column;height:100vh;">
     <header style="padding:10px 16px;">
       <div style="display:flex;align-items:center;gap:10px;">
-        <button class="btn" onclick="back3dToDashboard()">â† Daftar File</button>
+        <button class="btn" onclick="back3dToDashboard()">&larr; Daftar File</button>
         <strong id="active3dTitle" style="font-size:14px;"></strong>
         <span class="badge" style="background:rgba(56,189,248,.15);color:#7dd3fc;border:1px solid rgba(56,189,248,.3);">3D Model</span>
         <span id="active3dStatusBadge" class="badge badge-new">Baru Masuk</span>
@@ -279,7 +279,7 @@
       </div>
       <div class="tool-group">
         <div id="color3dPalette" style="display:flex;gap:6px;padding:0 8px;"></div>
-        <select id="stroke3dSelect" style="background:#1e293b;border:1px solid #334155;border-radius:6px;padding:4px 6px;font-size:11px;">
+        <select id="stroke3dSelect" style="background:var(--disc);border:1px solid var(--border);color:var(--text);border-radius:999px;padding:5px 10px;font-size:11px;">
           <option value="1">Tipis</option>
           <option value="2" selected>Sedang</option>
           <option value="3.5">Tebal</option>
@@ -294,9 +294,9 @@
       <div class="procraft-dock" title="ProCraft Tablet Dock: Ukuran Pena 3D & Undo">
         <span style="font-size:10px;color:#94a3b8;font-weight:700;">SIZE</span>
         <input id="size3dSlider" type="range" min="1" max="6" step="0.5" value="2" oninput="sync3dStroke(this.value)" />
-        <button onclick="undo3d()" title="Undo 3D (2-jari tap)">â†¶</button>
+        <button onclick="undo3d()" title="Undo 3D (2-jari tap)">&#8630;</button>
       </div>
-      <div id="canvas3dWrap" style="position:relative;flex:1;background:#0b1120;overflow:hidden;touch-action:none;">
+      <div id="canvas3dWrap" style="position:relative;flex:1;background:var(--bg);overflow:hidden;touch-action:none;">
         <div id="labels3dLayer" style="position:absolute;inset:0;pointer-events:none;overflow:hidden;"></div>
         <div id="loading3dOverlay" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:13px;pointer-events:none;">Memuat Model 3D...</div>
       </div>
@@ -1895,7 +1895,8 @@
       dispose3d();
       const wrap = document.getElementById('canvas3dWrap');
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color('#0b1120');
+      const isLight3d = document.body.classList.contains('light');
+      scene.background = new THREE.Color(isLight3d ? '#e5e5ea' : '#0e0e0e');
 
       const camera = new THREE.PerspectiveCamera(45, wrap.clientWidth / wrap.clientHeight, 0.05, 500);
       camera.position.set(4, 3, 5);

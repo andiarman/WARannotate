@@ -79,8 +79,8 @@
         </div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;">
-        <input id="fileInput" type="file" accept="application/pdf,.pdf" multiple class="hidden" />
-        <button class="btn btn-primary" onclick="document.getElementById('fileInput').click()">+ Upload PDF</button>
+        <input id="fileInput" type="file" accept=".pdf,.glb,.gltf,.obj,.stl,.dae,.skp,application/pdf" multiple class="hidden" />
+        <button class="btn btn-primary" onclick="document.getElementById('fileInput').click()">+ Upload PDF / 3D</button>
         <button class="btn" onclick="loadDocs()">Refresh</button>
       </div>
     </header>
@@ -93,7 +93,7 @@
       <div id="errorBanner" class="banner banner-err hidden"></div>
 
       <div class="stats">
-        <div class="stat-card"><div class="stat-label">Total PDF</div><div id="statTotal" class="stat-val">0</div></div>
+        <div class="stat-card"><div class="stat-label">Total File (PDF & 3D)</div><div id="statTotal" class="stat-val">0</div></div>
         <div class="stat-card" style="border-color:rgba(245,158,11,.25);"><div class="stat-label" style="color:#fcd34d;">Baru Masuk</div><div id="statNew" class="stat-val">0</div></div>
         <div class="stat-card" style="border-color:rgba(16,185,129,.25);"><div class="stat-label" style="color:#6ee7b7;">Sudah Anotate</div><div id="statDone" class="stat-val">0</div></div>
       </div>
@@ -198,6 +198,53 @@
     </div>
   </div>
 
+  <!-- 3D MODEL ANNOTATOR VIEW -->
+  <div id="viewer3dView" class="hidden" style="display:flex;flex-direction:column;height:100vh;">
+    <header style="padding:10px 16px;">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <button class="btn" onclick="back3dToDashboard()">← Daftar File</button>
+        <strong id="active3dTitle" style="font-size:14px;"></strong>
+        <span class="badge" style="background:rgba(56,189,248,.15);color:#7dd3fc;border:1px solid rgba(56,189,248,.3);">3D Model</span>
+        <span id="active3dStatusBadge" class="badge badge-new">Baru Masuk</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <span id="save3dMsg" style="font-size:12px;color:#6ee7b7;"></span>
+        <button class="btn btn-primary" onclick="save3dAnnotations(true)">Simpan ke GitHub</button>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <div class="tool-group" id="tool3dButtons">
+        <button class="tool-btn active" data-tool3d="orbit">Orbit / Geser 3D</button>
+        <button class="tool-btn" data-tool3d="pin3d">Pin Anotasi 3D</button>
+        <button class="tool-btn" data-tool3d="move3d">Geser Pin 3D</button>
+        <button class="tool-btn" data-tool3d="measure3d">Ukur Jarak 3D</button>
+        <button class="tool-btn" onclick="reset3dCamera()">Reset Kamera</button>
+      </div>
+      <div class="tool-group">
+        <div id="color3dPalette" style="display:flex;gap:6px;padding:0 8px;"></div>
+      </div>
+    </div>
+
+    <div class="workspace">
+      <div id="canvas3dWrap" style="position:relative;flex:1;background:#0b1120;overflow:hidden;touch-action:none;">
+        <div id="labels3dLayer" style="position:absolute;inset:0;pointer-events:none;overflow:hidden;"></div>
+        <div id="loading3dOverlay" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:13px;pointer-events:none;">Memuat Model 3D...</div>
+      </div>
+      <aside class="sidebar">
+        <div class="sidebar-head">Anotasi 3D (<span id="ann3dCount">0</span>)</div>
+        <div id="editor3dBox" class="editor-box hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span id="editor3dTitle" style="font-size:12px;font-weight:700;color:#a5b4fc;">Edit Pin 3D</span>
+            <button class="btn btn-danger" style="padding:3px 8px;font-size:11px;" onclick="delete3dSelected()">Hapus</button>
+          </div>
+          <textarea id="editor3dText" rows="3" placeholder="Tambahkan catatan untuk titik 3D ini..."></textarea>
+        </div>
+        <div id="ann3dList" class="sidebar-list"></div>
+      </aside>
+    </div>
+  </div>
+
   <script type="module">
     import * as pdfjsLib from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.min.mjs';
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.8.69/pdf.worker.min.mjs';
@@ -276,13 +323,26 @@
       b.classList.remove('hidden');
     }
 
+    const EXT_3D = ['.glb', '.gltf', '.obj', '.stl', '.dae'];
+    function is3dFile(name) {
+      const lower = name.toLowerCase();
+      return EXT_3D.some(ext => lower.endsWith(ext));
+    }
+    function isSupportedFile(name) {
+      return name.toLowerCase().endsWith('.pdf') || is3dFile(name);
+    }
+
     document.getElementById('fileInput').onchange = async (e) => {
       const files = e.target.files;
       if (!files.length) return;
       showErr(null);
       try {
         for (const f of files) {
-          if (!f.name.toLowerCase().endsWith('.pdf')) throw new Error(`File ${f.name} bukan PDF.`);
+          const lower = f.name.toLowerCase();
+          if (lower.endsWith('.skp')) {
+            throw new Error(`File "${f.name}" berformat .skp (biner tertutup SketchUp). Di SketchUp, klik File → Export → 3D Model dan pilih .glb / .obj / .dae / .stl agar bisa di-render & di-anotasi 3D di web.`);
+          }
+          if (!isSupportedFile(f.name)) throw new Error(`Format "${f.name}" tidak didukung. Gunakan PDF atau 3D (.glb, .gltf, .obj, .stl, .dae).`);
           const bytes = new Uint8Array(await f.arrayBuffer());
           const targetPath = `pdfs/${f.name}`;
           let sha;
@@ -293,7 +353,7 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               path: targetPath,
-              message: `Upload PDF: ${f.name}`,
+              message: `Upload ${is3dFile(f.name) ? '3D' : 'PDF'}: ${f.name}`,
               content: uint8ToBase64(bytes),
               ...(sha ? { sha } : {})
             })
@@ -325,7 +385,7 @@
           throw new Error(errJson.message || `Gagal membaca daftar PDF (${dRes.status})`);
         }
         const entries = await dRes.json();
-        const pdfs = (Array.isArray(entries) ? entries : []).filter(x => x.type === 'file' && x.name.toLowerCase().endsWith('.pdf'));
+        const pdfs = (Array.isArray(entries) ? entries : []).filter(x => x.type === 'file' && isSupportedFile(x.name));
 
         const annMap = new Map();
         const annRes = await fetch(`${API_BASE}/contents?path=${encodeURIComponent('pdfs/.annotations')}`);
@@ -394,21 +454,25 @@
         const badge = item.status === 'sudah_anotate'
           ? `<span class="badge badge-done">Sudah Anotate (${item.annotationCount})</span>`
           : `<span class="badge badge-new">Baru Masuk</span>`;
+        const typeBadge = is3dFile(item.name)
+          ? `<span class="badge" style="background:rgba(56,189,248,.15);color:#7dd3fc;border:1px solid rgba(56,189,248,.3);">3D</span>`
+          : `<span class="badge" style="background:rgba(99,102,241,.15);color:#a5b4fc;border:1px solid rgba(99,102,241,.3);">PDF</span>`;
         row.innerHTML = `
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              ${typeBadge}
               <strong style="font-size:14px;">${item.name}</strong>
               ${badge}
             </div>
             <div style="font-size:11px;color:#64748b;margin-top:4px;">${(item.size/1024).toFixed(1)} KB • ${item.path}</div>
           </div>
           <div style="display:flex;gap:8px;">
-            <button class="btn btn-primary">Buka & Anotasi</button>
+            <button class="btn btn-primary">${is3dFile(item.name) ? 'Buka 3D & Anotasi' : 'Buka & Anotasi'}</button>
             <button class="btn btn-danger">Hapus</button>
           </div>
         `;
         const [openBtn, delBtn] = row.querySelectorAll('button');
-        openBtn.onclick = () => openPdf(item);
+        openBtn.onclick = () => is3dFile(item.name) ? open3dModel(item) : openPdf(item);
         delBtn.onclick = () => deletePdf(item);
         listEl.appendChild(row);
       });
@@ -422,7 +486,434 @@
         body: JSON.stringify({ path: item.path, message: `Delete PDF: ${item.name}`, sha: item.sha })
       });
       if (!res.ok) return showErr((await res.json().catch(() => ({}))).message || 'Gagal menghapus');
+      // ==================== 3D MODEL ANNOTATOR (Three.js) ====================
+    let THREE_MOD = null;
+    let threeCtx = null; // { scene, camera, renderer, controls, modelGroup, annGroup, animId, raycaster }
+    let active3dItem = null;
+    let ann3d = [];
+    let ann3dSha = null;
+    let selected3dId = null;
+    let tool3d = 'orbit';
+    let color3d = COLORS[0];
+    let measureStartPt = null;
+    let save3dTimer = null;
+
+    const pal3d = document.getElementById('color3dPalette');
+    COLORS.forEach(c => {
+      const btn = document.createElement('button');
+      btn.className = 'color-dot' + (c === color3d ? ' active' : '');
+      btn.style.background = c;
+      btn.onclick = () => {
+        color3d = c;
+        pal3d.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active'));
+        btn.classList.add('active');
+      };
+      pal3d.appendChild(btn);
+    });
+
+    document.querySelectorAll('#tool3dButtons .tool-btn[data-tool3d]').forEach(btn => {
+      btn.onclick = () => {
+        tool3d = btn.dataset.tool3d;
+        measureStartPt = null;
+        document.querySelectorAll('#tool3dButtons .tool-btn[data-tool3d]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        if (threeCtx?.controls) {
+          threeCtx.controls.enabled = (tool3d === 'orbit');
+        }
+      };
+    });
+
+    async function ensureThree() {
+      if (THREE_MOD) return THREE_MOD;
+      const [THREE, { OrbitControls }, { GLTFLoader }, { OBJLoader }, { STLLoader }, { ColladaLoader }] = await Promise.all([
+        import('https://esm.sh/three@0.170.0'),
+        import('https://esm.sh/three@0.170.0/examples/jsm/controls/OrbitControls.js'),
+        import('https://esm.sh/three@0.170.0/examples/jsm/loaders/GLTFLoader.js'),
+        import('https://esm.sh/three@0.170.0/examples/jsm/loaders/OBJLoader.js'),
+        import('https://esm.sh/three@0.170.0/examples/jsm/loaders/STLLoader.js'),
+        import('https://esm.sh/three@0.170.0/examples/jsm/loaders/ColladaLoader.js'),
+      ]);
+      THREE_MOD = { THREE, OrbitControls, GLTFLoader, OBJLoader, STLLoader, ColladaLoader };
+      return THREE_MOD;
+    }
+
+    function dispose3d() {
+      if (!threeCtx) return;
+      cancelAnimationFrame(threeCtx.animId);
+      threeCtx.renderer.dispose();
+      threeCtx.renderer.domElement.remove();
+      threeCtx = null;
+    }
+
+    window.back3dToDashboard = () => {
+      dispose3d();
+      document.getElementById('viewer3dView').classList.add('hidden');
+      document.getElementById('dashboardView').classList.remove('hidden');
       loadDocs();
+    };
+
+    window.reset3dCamera = () => {
+      if (!threeCtx) return;
+      threeCtx.camera.position.set(4, 3, 5);
+      threeCtx.controls.target.set(0, 0, 0);
+      threeCtx.controls.update();
+    };
+
+    function schedule3dAutosave() {
+      clearTimeout(save3dTimer);
+      document.getElementById('save3dMsg').textContent = 'Menunggu autosave...';
+      save3dTimer = setTimeout(() => save3dAnnotations(false), 2000);
+    }
+
+    function render3dAnnotations() {
+      if (!threeCtx || !THREE_MOD) return;
+      const { THREE } = THREE_MOD;
+      const { annGroup } = threeCtx;
+      while (annGroup.children.length) annGroup.remove(annGroup.children[0]);
+
+      const labelsEl = document.getElementById('labels3dLayer');
+      labelsEl.innerHTML = '';
+
+      ann3d.forEach((a, idx) => {
+        if (a.type === 'pin3d') {
+          const geo = new THREE.SphereGeometry(0.08, 16, 16);
+          const mat = new THREE.MeshBasicMaterial({ color: a.color || '#facc15' });
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.position.set(a.pos.x, a.pos.y, a.pos.z);
+          mesh.userData = { annId: a.id };
+          annGroup.add(mesh);
+
+          if (a.id === selected3dId) {
+            const ring = new THREE.Mesh(
+              new THREE.RingGeometry(0.11, 0.14, 24),
+              new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide })
+            );
+            ring.position.copy(mesh.position);
+            ring.lookAt(threeCtx.camera.position);
+            annGroup.add(ring);
+          }
+
+          const lbl = document.createElement('div');
+          lbl.dataset.annId = a.id;
+          lbl.style.cssText = `position:absolute;transform:translate(-50%,-140%);padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:${a.color || '#facc15'};color:#0f172a;box-shadow:0 2px 8px rgba(0,0,0,.5);white-space:nowrap;border:${a.id === selected3dId ? '2px solid #fff' : 'none'};`;
+          lbl.textContent = `#${idx + 1}${a.text ? ' ' + a.text.slice(0, 18) : ''}`;
+          labelsEl.appendChild(lbl);
+        } else if (a.type === 'measure3d' && a.p1 && a.p2) {
+          const p1 = new THREE.Vector3(a.p1.x, a.p1.y, a.p1.z);
+          const p2 = new THREE.Vector3(a.p2.x, a.p2.y, a.p2.z);
+          const lineGeo = new THREE.BufferGeometry().setFromPoints([p1, p2]);
+          const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: a.color || '#38bdf8' }));
+          annGroup.add(line);
+
+          [p1, p2].forEach(pt => {
+            const dot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 12), new THREE.MeshBasicMaterial({ color: a.color || '#38bdf8' }));
+            dot.position.copy(pt);
+            annGroup.add(dot);
+          });
+
+          const mid = p1.clone().add(p2).multiplyScalar(0.5);
+          const lbl = document.createElement('div');
+          lbl.dataset.midX = mid.x; lbl.dataset.midY = mid.y; lbl.dataset.midZ = mid.z;
+          lbl.style.cssText = `position:absolute;transform:translate(-50%,-50%);padding:2px 6px;border-radius:6px;font-size:11px;font-weight:700;background:#0f172a;color:${a.color || '#38bdf8'};border:1px solid ${a.color || '#38bdf8'};white-space:nowrap;`;
+          lbl.textContent = `${p1.distanceTo(p2).toFixed(2)} u`;
+          labelsEl.appendChild(lbl);
+        }
+      });
+
+      const badge = document.getElementById('active3dStatusBadge');
+      badge.className = ann3d.length > 0 ? 'badge badge-done' : 'badge badge-new';
+      badge.textContent = ann3d.length > 0 ? `Sudah Anotate (${ann3d.length})` : 'Baru Masuk';
+    }
+
+    function update3dLabelPositions() {
+      if (!threeCtx || !THREE_MOD) return;
+      const { THREE } = THREE_MOD;
+      const { camera, renderer } = threeCtx;
+      const w = renderer.domElement.clientWidth, h = renderer.domElement.clientHeight;
+      document.querySelectorAll('#labels3dLayer > div').forEach(el => {
+        let vec = null;
+        if (el.dataset.annId) {
+          const a = ann3d.find(x => x.id === el.dataset.annId);
+          if (a?.pos) vec = new THREE.Vector3(a.pos.x, a.pos.y, a.pos.z);
+        } else if (el.dataset.midX !== undefined) {
+          vec = new THREE.Vector3(Number(el.dataset.midX), Number(el.dataset.midY), Number(el.dataset.midZ));
+        }
+        if (!vec) return;
+        vec.project(camera);
+        if (vec.z > 1) { el.style.display = 'none'; return; }
+        el.style.display = 'block';
+        el.style.left = ((vec.x * 0.5 + 0.5) * w) + 'px';
+        el.style.top = ((-vec.y * 0.5 + 0.5) * h) + 'px';
+      });
+    }
+
+    function render3dSidebar() {
+      document.getElementById('ann3dCount').textContent = ann3d.length;
+      const sel = ann3d.find(a => a.id === selected3dId);
+      const ed = document.getElementById('editor3dBox');
+      if (sel) {
+        ed.classList.remove('hidden');
+        document.getElementById('editor3dTitle').textContent = sel.type === 'measure3d' ? 'Ukur Jarak 3D' : 'Edit Pin 3D';
+        const ta = document.getElementById('editor3dText');
+        ta.value = sel.text || '';
+        ta.oninput = () => {
+          ann3d = ann3d.map(a => a.id === sel.id ? { ...a, text: ta.value } : a);
+          render3dAnnotations();
+          schedule3dAutosave();
+        };
+      } else {
+        ed.classList.add('hidden');
+      }
+
+      const list = document.getElementById('ann3dList');
+      list.innerHTML = '';
+      ann3d.forEach((a, idx) => {
+        const card = document.createElement('div');
+        card.className = 'ann-card' + (a.id === selected3dId ? ' selected' : '');
+        const title = a.type === 'measure3d' ? `Ukur Jarak #${idx + 1}` : `Pin 3D #${idx + 1}`;
+        card.innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="font-weight:600;display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:${a.color || '#facc15'};display:inline-block;"></span>${title}</span></div><div style="color:#94a3b8;">${a.text || (a.type === 'measure3d' ? 'Pengukuran 3D' : '(Tanpa catatan)')}</div>`;
+        card.onclick = () => {
+          selected3dId = a.id;
+          if (a.camPos && a.camTarget && threeCtx) {
+            threeCtx.camera.position.set(a.camPos.x, a.camPos.y, a.camPos.z);
+            threeCtx.controls.target.set(a.camTarget.x, a.camTarget.y, a.camTarget.z);
+            threeCtx.controls.update();
+          }
+          render3dAnnotations();
+          render3dSidebar();
+        };
+        list.appendChild(card);
+      });
+    }
+
+    window.delete3dSelected = () => {
+      if (!selected3dId) return;
+      ann3d = ann3d.filter(a => a.id !== selected3dId);
+      selected3dId = null;
+      render3dAnnotations();
+      render3dSidebar();
+      schedule3dAutosave();
+    };
+
+    window.save3dAnnotations = async (manual = true) => {
+      if (!active3dItem) return;
+      const msg = document.getElementById('save3dMsg');
+      msg.textContent = manual ? 'Menyimpan ke GitHub...' : 'Autosave 3D...';
+      try {
+        const payload = {
+          fileName: active3dItem.name,
+          fileSha: active3dItem.sha,
+          status: ann3d.length > 0 ? 'sudah_anotate' : 'baru_masuk',
+          updatedAt: new Date().toISOString(),
+          updatedBy: 'Andi',
+          annotations: ann3d
+        };
+        const annPath = `pdfs/.annotations/${active3dItem.name}.json`;
+        const chk = await fetch(`${API_BASE}/contents?path=${encodeURIComponent(annPath)}`);
+        if (chk.ok) ann3dSha = (await chk.json()).sha;
+        const res = await fetch(`${API_BASE}/contents`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            path: annPath,
+            message: `Save 3D annotations for ${active3dItem.name} (${ann3d.length} items)`,
+            content: utf8ToBase64(JSON.stringify(payload, null, 2)),
+            ...(ann3dSha ? { sha: ann3dSha } : {})
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'Gagal menyimpan');
+        ann3dSha = data.content?.sha || ann3dSha;
+        msg.textContent = 'Tersimpan ke GitHub!';
+        setTimeout(() => { if (msg.textContent === 'Tersimpan ke GitHub!') msg.textContent = ''; }, 3000);
+      } catch (err) {
+        msg.textContent = err.message;
+      }
+    };
+
+    async function open3dModel(item) {
+      active3dItem = item;
+      document.getElementById('dashboardView').classList.add('hidden');
+      document.getElementById('viewer3dView').classList.remove('hidden');
+      document.getElementById('active3dTitle').textContent = item.name;
+      document.getElementById('loading3dOverlay').style.display = 'flex';
+      document.getElementById('loading3dOverlay').textContent = 'Memuat engine 3D & model...';
+
+      const [{ THREE, OrbitControls, GLTFLoader, OBJLoader, STLLoader, ColladaLoader }, rawRes, annRes] = await Promise.all([
+        ensureThree(),
+        fetch(`${API_BASE}/raw?path=${encodeURIComponent(item.path)}`),
+        fetch(`${API_BASE}/contents?path=${encodeURIComponent('pdfs/.annotations/' + item.name + '.json')}`)
+      ]);
+
+      const buf = await rawRes.arrayBuffer();
+      ann3d = [];
+      ann3dSha = item.annotationSha || null;
+      if (annRes.ok) {
+        const aj = await annRes.json();
+        ann3dSha = aj.sha;
+        if (aj.content) ann3d = JSON.parse(base64ToUtf8(aj.content)).annotations || [];
+      }
+      selected3dId = null;
+
+      dispose3d();
+      const wrap = document.getElementById('canvas3dWrap');
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#0b1120');
+
+      const camera = new THREE.PerspectiveCamera(45, wrap.clientWidth / wrap.clientHeight, 0.05, 500);
+      camera.position.set(4, 3, 5);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      wrap.prepend(renderer.domElement);
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 1.1));
+      const dir = new THREE.DirectionalLight(0xffffff, 1.3);
+      dir.position.set(5, 10, 7);
+      scene.add(dir);
+      scene.add(new THREE.GridHelper(12, 24, 0x334155, 0x1e293b));
+
+      const modelGroup = new THREE.Group();
+      const annGroup = new THREE.Group();
+      scene.add(modelGroup);
+      scene.add(annGroup);
+
+      const lower = item.name.toLowerCase();
+      let obj3d = null;
+      if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
+        const gltf = await new GLTFLoader().parseAsync(buf, '');
+        obj3d = gltf.scene;
+      } else if (lower.endsWith('.obj')) {
+        obj3d = new OBJLoader().parse(new TextDecoder().decode(buf));
+      } else if (lower.endsWith('.stl')) {
+        const geo = new STLLoader().parse(buf);
+        obj3d = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.45, metalness: 0.1 }));
+      } else if (lower.endsWith('.dae')) {
+        const dae = new ColladaLoader().parse(new TextDecoder().decode(buf), '');
+        obj3d = dae.scene;
+      }
+
+      if (obj3d) {
+        const box = new THREE.Box3().setFromObject(obj3d);
+        const size = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z) || 1;
+        const normScale = 4 / maxDim;
+        obj3d.scale.multiplyScalar(normScale);
+        obj3d.position.sub(center.multiplyScalar(normScale));
+        modelGroup.add(obj3d);
+      }
+
+      document.getElementById('loading3dOverlay').style.display = 'none';
+
+      const raycaster = new THREE.Raycaster();
+      threeCtx = { scene, camera, renderer, controls, modelGroup, annGroup, raycaster, animId: 0 };
+
+      let draggingPinId = null;
+      const getMouseNdc = (ev) => {
+        const r = renderer.domElement.getBoundingClientRect();
+        return new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+      };
+
+      renderer.domElement.onpointerdown = (ev) => {
+        if (tool3d === 'orbit') return;
+        const ndc = getMouseNdc(ev);
+        raycaster.setFromCamera(ndc, camera);
+
+        if (tool3d === 'move3d') {
+          const pinHits = raycaster.intersectObjects(annGroup.children, false);
+          const hitPin = pinHits.find(h => h.object.userData?.annId);
+          if (hitPin) {
+            draggingPinId = hitPin.object.userData.annId;
+            selected3dId = draggingPinId;
+            renderer.domElement.setPointerCapture(ev.pointerId);
+            render3dAnnotations();
+            render3dSidebar();
+          }
+          return;
+        }
+
+        const hits = raycaster.intersectObjects(modelGroup.children, true);
+        if (!hits.length) return;
+        const pt = hits[0].point;
+
+        if (tool3d === 'pin3d') {
+          const id = 'pin3d_' + Date.now();
+          selected3dId = id;
+          ann3d.push({
+            id,
+            type: 'pin3d',
+            color: color3d,
+            pos: { x: pt.x, y: pt.y, z: pt.z },
+            camPos: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+            camTarget: { x: controls.target.x, y: controls.target.y, z: controls.target.z },
+            text: '',
+            createdAt: new Date().toISOString()
+          });
+          render3dAnnotations();
+          render3dSidebar();
+          schedule3dAutosave();
+        } else if (tool3d === 'measure3d') {
+          if (!measureStartPt) {
+            measureStartPt = { x: pt.x, y: pt.y, z: pt.z };
+            document.getElementById('save3dMsg').textContent = 'Klik titik kedua pada model...';
+          } else {
+            const id = 'm3d_' + Date.now();
+            selected3dId = id;
+            ann3d.push({
+              id,
+              type: 'measure3d',
+              color: color3d,
+              p1: measureStartPt,
+              p2: { x: pt.x, y: pt.y, z: pt.z },
+              text: '',
+              createdAt: new Date().toISOString()
+            });
+            measureStartPt = null;
+            document.getElementById('save3dMsg').textContent = '';
+            render3dAnnotations();
+            render3dSidebar();
+            schedule3dAutosave();
+          }
+        }
+      };
+
+      renderer.domElement.onpointermove = (ev) => {
+        if (!draggingPinId || tool3d !== 'move3d') return;
+        raycaster.setFromCamera(getMouseNdc(ev), camera);
+        const hits = raycaster.intersectObjects(modelGroup.children, true);
+        if (hits.length) {
+          const pt = hits[0].point;
+          ann3d = ann3d.map(a => a.id === draggingPinId ? { ...a, pos: { x: pt.x, y: pt.y, z: pt.z } } : a);
+          render3dAnnotations();
+        }
+      };
+
+      renderer.domElement.onpointerup = () => {
+        if (draggingPinId) {
+          draggingPinId = null;
+          schedule3dAutosave();
+        }
+      };
+
+      const animate = () => {
+        if (!threeCtx) return;
+        threeCtx.animId = requestAnimationFrame(animate);
+        controls.update();
+        renderer.render(scene, camera);
+        update3dLabelPositions();
+      };
+      animate();
+      render3dAnnotations();
+      render3dSidebar();
+    }
+
+    loadDocs();
     }
 
     async function openPdf(item) {
@@ -488,7 +979,434 @@
     window.backToDashboard = () => {
       document.getElementById('annotatorView').classList.add('hidden');
       document.getElementById('dashboardView').classList.remove('hidden');
+      // ==================== 3D MODEL ANNOTATOR (Three.js) ====================
+    let THREE_MOD = null;
+    let threeCtx = null; // { scene, camera, renderer, controls, modelGroup, annGroup, animId, raycaster }
+    let active3dItem = null;
+    let ann3d = [];
+    let ann3dSha = null;
+    let selected3dId = null;
+    let tool3d = 'orbit';
+    let color3d = COLORS[0];
+    let measureStartPt = null;
+    let save3dTimer = null;
+
+    const pal3d = document.getElementById('color3dPalette');
+    COLORS.forEach(c => {
+      const btn = document.createElement('button');
+      btn.className = 'color-dot' + (c === color3d ? ' active' : '');
+      btn.style.background = c;
+      btn.onclick = () => {
+        color3d = c;
+        pal3d.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active'));
+        btn.classList.add('active');
+      };
+      pal3d.appendChild(btn);
+    });
+
+    document.querySelectorAll('#tool3dButtons .tool-btn[data-tool3d]').forEach(btn => {
+      btn.onclick = () => {
+        tool3d = btn.dataset.tool3d;
+        measureStartPt = null;
+        document.querySelectorAll('#tool3dButtons .tool-btn[data-tool3d]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        if (threeCtx?.controls) {
+          threeCtx.controls.enabled = (tool3d === 'orbit');
+        }
+      };
+    });
+
+    async function ensureThree() {
+      if (THREE_MOD) return THREE_MOD;
+      const [THREE, { OrbitControls }, { GLTFLoader }, { OBJLoader }, { STLLoader }, { ColladaLoader }] = await Promise.all([
+        import('https://esm.sh/three@0.170.0'),
+        import('https://esm.sh/three@0.170.0/examples/jsm/controls/OrbitControls.js'),
+        import('https://esm.sh/three@0.170.0/examples/jsm/loaders/GLTFLoader.js'),
+        import('https://esm.sh/three@0.170.0/examples/jsm/loaders/OBJLoader.js'),
+        import('https://esm.sh/three@0.170.0/examples/jsm/loaders/STLLoader.js'),
+        import('https://esm.sh/three@0.170.0/examples/jsm/loaders/ColladaLoader.js'),
+      ]);
+      THREE_MOD = { THREE, OrbitControls, GLTFLoader, OBJLoader, STLLoader, ColladaLoader };
+      return THREE_MOD;
+    }
+
+    function dispose3d() {
+      if (!threeCtx) return;
+      cancelAnimationFrame(threeCtx.animId);
+      threeCtx.renderer.dispose();
+      threeCtx.renderer.domElement.remove();
+      threeCtx = null;
+    }
+
+    window.back3dToDashboard = () => {
+      dispose3d();
+      document.getElementById('viewer3dView').classList.add('hidden');
+      document.getElementById('dashboardView').classList.remove('hidden');
       loadDocs();
+    };
+
+    window.reset3dCamera = () => {
+      if (!threeCtx) return;
+      threeCtx.camera.position.set(4, 3, 5);
+      threeCtx.controls.target.set(0, 0, 0);
+      threeCtx.controls.update();
+    };
+
+    function schedule3dAutosave() {
+      clearTimeout(save3dTimer);
+      document.getElementById('save3dMsg').textContent = 'Menunggu autosave...';
+      save3dTimer = setTimeout(() => save3dAnnotations(false), 2000);
+    }
+
+    function render3dAnnotations() {
+      if (!threeCtx || !THREE_MOD) return;
+      const { THREE } = THREE_MOD;
+      const { annGroup } = threeCtx;
+      while (annGroup.children.length) annGroup.remove(annGroup.children[0]);
+
+      const labelsEl = document.getElementById('labels3dLayer');
+      labelsEl.innerHTML = '';
+
+      ann3d.forEach((a, idx) => {
+        if (a.type === 'pin3d') {
+          const geo = new THREE.SphereGeometry(0.08, 16, 16);
+          const mat = new THREE.MeshBasicMaterial({ color: a.color || '#facc15' });
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.position.set(a.pos.x, a.pos.y, a.pos.z);
+          mesh.userData = { annId: a.id };
+          annGroup.add(mesh);
+
+          if (a.id === selected3dId) {
+            const ring = new THREE.Mesh(
+              new THREE.RingGeometry(0.11, 0.14, 24),
+              new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide })
+            );
+            ring.position.copy(mesh.position);
+            ring.lookAt(threeCtx.camera.position);
+            annGroup.add(ring);
+          }
+
+          const lbl = document.createElement('div');
+          lbl.dataset.annId = a.id;
+          lbl.style.cssText = `position:absolute;transform:translate(-50%,-140%);padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:${a.color || '#facc15'};color:#0f172a;box-shadow:0 2px 8px rgba(0,0,0,.5);white-space:nowrap;border:${a.id === selected3dId ? '2px solid #fff' : 'none'};`;
+          lbl.textContent = `#${idx + 1}${a.text ? ' ' + a.text.slice(0, 18) : ''}`;
+          labelsEl.appendChild(lbl);
+        } else if (a.type === 'measure3d' && a.p1 && a.p2) {
+          const p1 = new THREE.Vector3(a.p1.x, a.p1.y, a.p1.z);
+          const p2 = new THREE.Vector3(a.p2.x, a.p2.y, a.p2.z);
+          const lineGeo = new THREE.BufferGeometry().setFromPoints([p1, p2]);
+          const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: a.color || '#38bdf8' }));
+          annGroup.add(line);
+
+          [p1, p2].forEach(pt => {
+            const dot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 12), new THREE.MeshBasicMaterial({ color: a.color || '#38bdf8' }));
+            dot.position.copy(pt);
+            annGroup.add(dot);
+          });
+
+          const mid = p1.clone().add(p2).multiplyScalar(0.5);
+          const lbl = document.createElement('div');
+          lbl.dataset.midX = mid.x; lbl.dataset.midY = mid.y; lbl.dataset.midZ = mid.z;
+          lbl.style.cssText = `position:absolute;transform:translate(-50%,-50%);padding:2px 6px;border-radius:6px;font-size:11px;font-weight:700;background:#0f172a;color:${a.color || '#38bdf8'};border:1px solid ${a.color || '#38bdf8'};white-space:nowrap;`;
+          lbl.textContent = `${p1.distanceTo(p2).toFixed(2)} u`;
+          labelsEl.appendChild(lbl);
+        }
+      });
+
+      const badge = document.getElementById('active3dStatusBadge');
+      badge.className = ann3d.length > 0 ? 'badge badge-done' : 'badge badge-new';
+      badge.textContent = ann3d.length > 0 ? `Sudah Anotate (${ann3d.length})` : 'Baru Masuk';
+    }
+
+    function update3dLabelPositions() {
+      if (!threeCtx || !THREE_MOD) return;
+      const { THREE } = THREE_MOD;
+      const { camera, renderer } = threeCtx;
+      const w = renderer.domElement.clientWidth, h = renderer.domElement.clientHeight;
+      document.querySelectorAll('#labels3dLayer > div').forEach(el => {
+        let vec = null;
+        if (el.dataset.annId) {
+          const a = ann3d.find(x => x.id === el.dataset.annId);
+          if (a?.pos) vec = new THREE.Vector3(a.pos.x, a.pos.y, a.pos.z);
+        } else if (el.dataset.midX !== undefined) {
+          vec = new THREE.Vector3(Number(el.dataset.midX), Number(el.dataset.midY), Number(el.dataset.midZ));
+        }
+        if (!vec) return;
+        vec.project(camera);
+        if (vec.z > 1) { el.style.display = 'none'; return; }
+        el.style.display = 'block';
+        el.style.left = ((vec.x * 0.5 + 0.5) * w) + 'px';
+        el.style.top = ((-vec.y * 0.5 + 0.5) * h) + 'px';
+      });
+    }
+
+    function render3dSidebar() {
+      document.getElementById('ann3dCount').textContent = ann3d.length;
+      const sel = ann3d.find(a => a.id === selected3dId);
+      const ed = document.getElementById('editor3dBox');
+      if (sel) {
+        ed.classList.remove('hidden');
+        document.getElementById('editor3dTitle').textContent = sel.type === 'measure3d' ? 'Ukur Jarak 3D' : 'Edit Pin 3D';
+        const ta = document.getElementById('editor3dText');
+        ta.value = sel.text || '';
+        ta.oninput = () => {
+          ann3d = ann3d.map(a => a.id === sel.id ? { ...a, text: ta.value } : a);
+          render3dAnnotations();
+          schedule3dAutosave();
+        };
+      } else {
+        ed.classList.add('hidden');
+      }
+
+      const list = document.getElementById('ann3dList');
+      list.innerHTML = '';
+      ann3d.forEach((a, idx) => {
+        const card = document.createElement('div');
+        card.className = 'ann-card' + (a.id === selected3dId ? ' selected' : '');
+        const title = a.type === 'measure3d' ? `Ukur Jarak #${idx + 1}` : `Pin 3D #${idx + 1}`;
+        card.innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="font-weight:600;display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:${a.color || '#facc15'};display:inline-block;"></span>${title}</span></div><div style="color:#94a3b8;">${a.text || (a.type === 'measure3d' ? 'Pengukuran 3D' : '(Tanpa catatan)')}</div>`;
+        card.onclick = () => {
+          selected3dId = a.id;
+          if (a.camPos && a.camTarget && threeCtx) {
+            threeCtx.camera.position.set(a.camPos.x, a.camPos.y, a.camPos.z);
+            threeCtx.controls.target.set(a.camTarget.x, a.camTarget.y, a.camTarget.z);
+            threeCtx.controls.update();
+          }
+          render3dAnnotations();
+          render3dSidebar();
+        };
+        list.appendChild(card);
+      });
+    }
+
+    window.delete3dSelected = () => {
+      if (!selected3dId) return;
+      ann3d = ann3d.filter(a => a.id !== selected3dId);
+      selected3dId = null;
+      render3dAnnotations();
+      render3dSidebar();
+      schedule3dAutosave();
+    };
+
+    window.save3dAnnotations = async (manual = true) => {
+      if (!active3dItem) return;
+      const msg = document.getElementById('save3dMsg');
+      msg.textContent = manual ? 'Menyimpan ke GitHub...' : 'Autosave 3D...';
+      try {
+        const payload = {
+          fileName: active3dItem.name,
+          fileSha: active3dItem.sha,
+          status: ann3d.length > 0 ? 'sudah_anotate' : 'baru_masuk',
+          updatedAt: new Date().toISOString(),
+          updatedBy: 'Andi',
+          annotations: ann3d
+        };
+        const annPath = `pdfs/.annotations/${active3dItem.name}.json`;
+        const chk = await fetch(`${API_BASE}/contents?path=${encodeURIComponent(annPath)}`);
+        if (chk.ok) ann3dSha = (await chk.json()).sha;
+        const res = await fetch(`${API_BASE}/contents`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            path: annPath,
+            message: `Save 3D annotations for ${active3dItem.name} (${ann3d.length} items)`,
+            content: utf8ToBase64(JSON.stringify(payload, null, 2)),
+            ...(ann3dSha ? { sha: ann3dSha } : {})
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'Gagal menyimpan');
+        ann3dSha = data.content?.sha || ann3dSha;
+        msg.textContent = 'Tersimpan ke GitHub!';
+        setTimeout(() => { if (msg.textContent === 'Tersimpan ke GitHub!') msg.textContent = ''; }, 3000);
+      } catch (err) {
+        msg.textContent = err.message;
+      }
+    };
+
+    async function open3dModel(item) {
+      active3dItem = item;
+      document.getElementById('dashboardView').classList.add('hidden');
+      document.getElementById('viewer3dView').classList.remove('hidden');
+      document.getElementById('active3dTitle').textContent = item.name;
+      document.getElementById('loading3dOverlay').style.display = 'flex';
+      document.getElementById('loading3dOverlay').textContent = 'Memuat engine 3D & model...';
+
+      const [{ THREE, OrbitControls, GLTFLoader, OBJLoader, STLLoader, ColladaLoader }, rawRes, annRes] = await Promise.all([
+        ensureThree(),
+        fetch(`${API_BASE}/raw?path=${encodeURIComponent(item.path)}`),
+        fetch(`${API_BASE}/contents?path=${encodeURIComponent('pdfs/.annotations/' + item.name + '.json')}`)
+      ]);
+
+      const buf = await rawRes.arrayBuffer();
+      ann3d = [];
+      ann3dSha = item.annotationSha || null;
+      if (annRes.ok) {
+        const aj = await annRes.json();
+        ann3dSha = aj.sha;
+        if (aj.content) ann3d = JSON.parse(base64ToUtf8(aj.content)).annotations || [];
+      }
+      selected3dId = null;
+
+      dispose3d();
+      const wrap = document.getElementById('canvas3dWrap');
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#0b1120');
+
+      const camera = new THREE.PerspectiveCamera(45, wrap.clientWidth / wrap.clientHeight, 0.05, 500);
+      camera.position.set(4, 3, 5);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      wrap.prepend(renderer.domElement);
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 1.1));
+      const dir = new THREE.DirectionalLight(0xffffff, 1.3);
+      dir.position.set(5, 10, 7);
+      scene.add(dir);
+      scene.add(new THREE.GridHelper(12, 24, 0x334155, 0x1e293b));
+
+      const modelGroup = new THREE.Group();
+      const annGroup = new THREE.Group();
+      scene.add(modelGroup);
+      scene.add(annGroup);
+
+      const lower = item.name.toLowerCase();
+      let obj3d = null;
+      if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
+        const gltf = await new GLTFLoader().parseAsync(buf, '');
+        obj3d = gltf.scene;
+      } else if (lower.endsWith('.obj')) {
+        obj3d = new OBJLoader().parse(new TextDecoder().decode(buf));
+      } else if (lower.endsWith('.stl')) {
+        const geo = new STLLoader().parse(buf);
+        obj3d = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.45, metalness: 0.1 }));
+      } else if (lower.endsWith('.dae')) {
+        const dae = new ColladaLoader().parse(new TextDecoder().decode(buf), '');
+        obj3d = dae.scene;
+      }
+
+      if (obj3d) {
+        const box = new THREE.Box3().setFromObject(obj3d);
+        const size = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z) || 1;
+        const normScale = 4 / maxDim;
+        obj3d.scale.multiplyScalar(normScale);
+        obj3d.position.sub(center.multiplyScalar(normScale));
+        modelGroup.add(obj3d);
+      }
+
+      document.getElementById('loading3dOverlay').style.display = 'none';
+
+      const raycaster = new THREE.Raycaster();
+      threeCtx = { scene, camera, renderer, controls, modelGroup, annGroup, raycaster, animId: 0 };
+
+      let draggingPinId = null;
+      const getMouseNdc = (ev) => {
+        const r = renderer.domElement.getBoundingClientRect();
+        return new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+      };
+
+      renderer.domElement.onpointerdown = (ev) => {
+        if (tool3d === 'orbit') return;
+        const ndc = getMouseNdc(ev);
+        raycaster.setFromCamera(ndc, camera);
+
+        if (tool3d === 'move3d') {
+          const pinHits = raycaster.intersectObjects(annGroup.children, false);
+          const hitPin = pinHits.find(h => h.object.userData?.annId);
+          if (hitPin) {
+            draggingPinId = hitPin.object.userData.annId;
+            selected3dId = draggingPinId;
+            renderer.domElement.setPointerCapture(ev.pointerId);
+            render3dAnnotations();
+            render3dSidebar();
+          }
+          return;
+        }
+
+        const hits = raycaster.intersectObjects(modelGroup.children, true);
+        if (!hits.length) return;
+        const pt = hits[0].point;
+
+        if (tool3d === 'pin3d') {
+          const id = 'pin3d_' + Date.now();
+          selected3dId = id;
+          ann3d.push({
+            id,
+            type: 'pin3d',
+            color: color3d,
+            pos: { x: pt.x, y: pt.y, z: pt.z },
+            camPos: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+            camTarget: { x: controls.target.x, y: controls.target.y, z: controls.target.z },
+            text: '',
+            createdAt: new Date().toISOString()
+          });
+          render3dAnnotations();
+          render3dSidebar();
+          schedule3dAutosave();
+        } else if (tool3d === 'measure3d') {
+          if (!measureStartPt) {
+            measureStartPt = { x: pt.x, y: pt.y, z: pt.z };
+            document.getElementById('save3dMsg').textContent = 'Klik titik kedua pada model...';
+          } else {
+            const id = 'm3d_' + Date.now();
+            selected3dId = id;
+            ann3d.push({
+              id,
+              type: 'measure3d',
+              color: color3d,
+              p1: measureStartPt,
+              p2: { x: pt.x, y: pt.y, z: pt.z },
+              text: '',
+              createdAt: new Date().toISOString()
+            });
+            measureStartPt = null;
+            document.getElementById('save3dMsg').textContent = '';
+            render3dAnnotations();
+            render3dSidebar();
+            schedule3dAutosave();
+          }
+        }
+      };
+
+      renderer.domElement.onpointermove = (ev) => {
+        if (!draggingPinId || tool3d !== 'move3d') return;
+        raycaster.setFromCamera(getMouseNdc(ev), camera);
+        const hits = raycaster.intersectObjects(modelGroup.children, true);
+        if (hits.length) {
+          const pt = hits[0].point;
+          ann3d = ann3d.map(a => a.id === draggingPinId ? { ...a, pos: { x: pt.x, y: pt.y, z: pt.z } } : a);
+          render3dAnnotations();
+        }
+      };
+
+      renderer.domElement.onpointerup = () => {
+        if (draggingPinId) {
+          draggingPinId = null;
+          schedule3dAutosave();
+        }
+      };
+
+      const animate = () => {
+        if (!threeCtx) return;
+        threeCtx.animId = requestAnimationFrame(animate);
+        controls.update();
+        renderer.render(scene, camera);
+        update3dLabelPositions();
+      };
+      animate();
+      render3dAnnotations();
+      render3dSidebar();
+    }
+
+    loadDocs();
     };
 
     window.togglePalmReject = () => {
@@ -1150,6 +2068,433 @@
       a.click();
       URL.revokeObjectURL(url);
     };
+
+    // ==================== 3D MODEL ANNOTATOR (Three.js) ====================
+    let THREE_MOD = null;
+    let threeCtx = null; // { scene, camera, renderer, controls, modelGroup, annGroup, animId, raycaster }
+    let active3dItem = null;
+    let ann3d = [];
+    let ann3dSha = null;
+    let selected3dId = null;
+    let tool3d = 'orbit';
+    let color3d = COLORS[0];
+    let measureStartPt = null;
+    let save3dTimer = null;
+
+    const pal3d = document.getElementById('color3dPalette');
+    COLORS.forEach(c => {
+      const btn = document.createElement('button');
+      btn.className = 'color-dot' + (c === color3d ? ' active' : '');
+      btn.style.background = c;
+      btn.onclick = () => {
+        color3d = c;
+        pal3d.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active'));
+        btn.classList.add('active');
+      };
+      pal3d.appendChild(btn);
+    });
+
+    document.querySelectorAll('#tool3dButtons .tool-btn[data-tool3d]').forEach(btn => {
+      btn.onclick = () => {
+        tool3d = btn.dataset.tool3d;
+        measureStartPt = null;
+        document.querySelectorAll('#tool3dButtons .tool-btn[data-tool3d]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        if (threeCtx?.controls) {
+          threeCtx.controls.enabled = (tool3d === 'orbit');
+        }
+      };
+    });
+
+    async function ensureThree() {
+      if (THREE_MOD) return THREE_MOD;
+      const [THREE, { OrbitControls }, { GLTFLoader }, { OBJLoader }, { STLLoader }, { ColladaLoader }] = await Promise.all([
+        import('https://esm.sh/three@0.170.0'),
+        import('https://esm.sh/three@0.170.0/examples/jsm/controls/OrbitControls.js'),
+        import('https://esm.sh/three@0.170.0/examples/jsm/loaders/GLTFLoader.js'),
+        import('https://esm.sh/three@0.170.0/examples/jsm/loaders/OBJLoader.js'),
+        import('https://esm.sh/three@0.170.0/examples/jsm/loaders/STLLoader.js'),
+        import('https://esm.sh/three@0.170.0/examples/jsm/loaders/ColladaLoader.js'),
+      ]);
+      THREE_MOD = { THREE, OrbitControls, GLTFLoader, OBJLoader, STLLoader, ColladaLoader };
+      return THREE_MOD;
+    }
+
+    function dispose3d() {
+      if (!threeCtx) return;
+      cancelAnimationFrame(threeCtx.animId);
+      threeCtx.renderer.dispose();
+      threeCtx.renderer.domElement.remove();
+      threeCtx = null;
+    }
+
+    window.back3dToDashboard = () => {
+      dispose3d();
+      document.getElementById('viewer3dView').classList.add('hidden');
+      document.getElementById('dashboardView').classList.remove('hidden');
+      loadDocs();
+    };
+
+    window.reset3dCamera = () => {
+      if (!threeCtx) return;
+      threeCtx.camera.position.set(4, 3, 5);
+      threeCtx.controls.target.set(0, 0, 0);
+      threeCtx.controls.update();
+    };
+
+    function schedule3dAutosave() {
+      clearTimeout(save3dTimer);
+      document.getElementById('save3dMsg').textContent = 'Menunggu autosave...';
+      save3dTimer = setTimeout(() => save3dAnnotations(false), 2000);
+    }
+
+    function render3dAnnotations() {
+      if (!threeCtx || !THREE_MOD) return;
+      const { THREE } = THREE_MOD;
+      const { annGroup } = threeCtx;
+      while (annGroup.children.length) annGroup.remove(annGroup.children[0]);
+
+      const labelsEl = document.getElementById('labels3dLayer');
+      labelsEl.innerHTML = '';
+
+      ann3d.forEach((a, idx) => {
+        if (a.type === 'pin3d') {
+          const geo = new THREE.SphereGeometry(0.08, 16, 16);
+          const mat = new THREE.MeshBasicMaterial({ color: a.color || '#facc15' });
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.position.set(a.pos.x, a.pos.y, a.pos.z);
+          mesh.userData = { annId: a.id };
+          annGroup.add(mesh);
+
+          if (a.id === selected3dId) {
+            const ring = new THREE.Mesh(
+              new THREE.RingGeometry(0.11, 0.14, 24),
+              new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide })
+            );
+            ring.position.copy(mesh.position);
+            ring.lookAt(threeCtx.camera.position);
+            annGroup.add(ring);
+          }
+
+          const lbl = document.createElement('div');
+          lbl.dataset.annId = a.id;
+          lbl.style.cssText = `position:absolute;transform:translate(-50%,-140%);padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:${a.color || '#facc15'};color:#0f172a;box-shadow:0 2px 8px rgba(0,0,0,.5);white-space:nowrap;border:${a.id === selected3dId ? '2px solid #fff' : 'none'};`;
+          lbl.textContent = `#${idx + 1}${a.text ? ' ' + a.text.slice(0, 18) : ''}`;
+          labelsEl.appendChild(lbl);
+        } else if (a.type === 'measure3d' && a.p1 && a.p2) {
+          const p1 = new THREE.Vector3(a.p1.x, a.p1.y, a.p1.z);
+          const p2 = new THREE.Vector3(a.p2.x, a.p2.y, a.p2.z);
+          const lineGeo = new THREE.BufferGeometry().setFromPoints([p1, p2]);
+          const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: a.color || '#38bdf8' }));
+          annGroup.add(line);
+
+          [p1, p2].forEach(pt => {
+            const dot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 12), new THREE.MeshBasicMaterial({ color: a.color || '#38bdf8' }));
+            dot.position.copy(pt);
+            annGroup.add(dot);
+          });
+
+          const mid = p1.clone().add(p2).multiplyScalar(0.5);
+          const lbl = document.createElement('div');
+          lbl.dataset.midX = mid.x; lbl.dataset.midY = mid.y; lbl.dataset.midZ = mid.z;
+          lbl.style.cssText = `position:absolute;transform:translate(-50%,-50%);padding:2px 6px;border-radius:6px;font-size:11px;font-weight:700;background:#0f172a;color:${a.color || '#38bdf8'};border:1px solid ${a.color || '#38bdf8'};white-space:nowrap;`;
+          lbl.textContent = `${p1.distanceTo(p2).toFixed(2)} u`;
+          labelsEl.appendChild(lbl);
+        }
+      });
+
+      const badge = document.getElementById('active3dStatusBadge');
+      badge.className = ann3d.length > 0 ? 'badge badge-done' : 'badge badge-new';
+      badge.textContent = ann3d.length > 0 ? `Sudah Anotate (${ann3d.length})` : 'Baru Masuk';
+    }
+
+    function update3dLabelPositions() {
+      if (!threeCtx || !THREE_MOD) return;
+      const { THREE } = THREE_MOD;
+      const { camera, renderer } = threeCtx;
+      const w = renderer.domElement.clientWidth, h = renderer.domElement.clientHeight;
+      document.querySelectorAll('#labels3dLayer > div').forEach(el => {
+        let vec = null;
+        if (el.dataset.annId) {
+          const a = ann3d.find(x => x.id === el.dataset.annId);
+          if (a?.pos) vec = new THREE.Vector3(a.pos.x, a.pos.y, a.pos.z);
+        } else if (el.dataset.midX !== undefined) {
+          vec = new THREE.Vector3(Number(el.dataset.midX), Number(el.dataset.midY), Number(el.dataset.midZ));
+        }
+        if (!vec) return;
+        vec.project(camera);
+        if (vec.z > 1) { el.style.display = 'none'; return; }
+        el.style.display = 'block';
+        el.style.left = ((vec.x * 0.5 + 0.5) * w) + 'px';
+        el.style.top = ((-vec.y * 0.5 + 0.5) * h) + 'px';
+      });
+    }
+
+    function render3dSidebar() {
+      document.getElementById('ann3dCount').textContent = ann3d.length;
+      const sel = ann3d.find(a => a.id === selected3dId);
+      const ed = document.getElementById('editor3dBox');
+      if (sel) {
+        ed.classList.remove('hidden');
+        document.getElementById('editor3dTitle').textContent = sel.type === 'measure3d' ? 'Ukur Jarak 3D' : 'Edit Pin 3D';
+        const ta = document.getElementById('editor3dText');
+        ta.value = sel.text || '';
+        ta.oninput = () => {
+          ann3d = ann3d.map(a => a.id === sel.id ? { ...a, text: ta.value } : a);
+          render3dAnnotations();
+          schedule3dAutosave();
+        };
+      } else {
+        ed.classList.add('hidden');
+      }
+
+      const list = document.getElementById('ann3dList');
+      list.innerHTML = '';
+      ann3d.forEach((a, idx) => {
+        const card = document.createElement('div');
+        card.className = 'ann-card' + (a.id === selected3dId ? ' selected' : '');
+        const title = a.type === 'measure3d' ? `Ukur Jarak #${idx + 1}` : `Pin 3D #${idx + 1}`;
+        card.innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="font-weight:600;display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:${a.color || '#facc15'};display:inline-block;"></span>${title}</span></div><div style="color:#94a3b8;">${a.text || (a.type === 'measure3d' ? 'Pengukuran 3D' : '(Tanpa catatan)')}</div>`;
+        card.onclick = () => {
+          selected3dId = a.id;
+          if (a.camPos && a.camTarget && threeCtx) {
+            threeCtx.camera.position.set(a.camPos.x, a.camPos.y, a.camPos.z);
+            threeCtx.controls.target.set(a.camTarget.x, a.camTarget.y, a.camTarget.z);
+            threeCtx.controls.update();
+          }
+          render3dAnnotations();
+          render3dSidebar();
+        };
+        list.appendChild(card);
+      });
+    }
+
+    window.delete3dSelected = () => {
+      if (!selected3dId) return;
+      ann3d = ann3d.filter(a => a.id !== selected3dId);
+      selected3dId = null;
+      render3dAnnotations();
+      render3dSidebar();
+      schedule3dAutosave();
+    };
+
+    window.save3dAnnotations = async (manual = true) => {
+      if (!active3dItem) return;
+      const msg = document.getElementById('save3dMsg');
+      msg.textContent = manual ? 'Menyimpan ke GitHub...' : 'Autosave 3D...';
+      try {
+        const payload = {
+          fileName: active3dItem.name,
+          fileSha: active3dItem.sha,
+          status: ann3d.length > 0 ? 'sudah_anotate' : 'baru_masuk',
+          updatedAt: new Date().toISOString(),
+          updatedBy: 'Andi',
+          annotations: ann3d
+        };
+        const annPath = `pdfs/.annotations/${active3dItem.name}.json`;
+        const chk = await fetch(`${API_BASE}/contents?path=${encodeURIComponent(annPath)}`);
+        if (chk.ok) ann3dSha = (await chk.json()).sha;
+        const res = await fetch(`${API_BASE}/contents`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            path: annPath,
+            message: `Save 3D annotations for ${active3dItem.name} (${ann3d.length} items)`,
+            content: utf8ToBase64(JSON.stringify(payload, null, 2)),
+            ...(ann3dSha ? { sha: ann3dSha } : {})
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'Gagal menyimpan');
+        ann3dSha = data.content?.sha || ann3dSha;
+        msg.textContent = 'Tersimpan ke GitHub!';
+        setTimeout(() => { if (msg.textContent === 'Tersimpan ke GitHub!') msg.textContent = ''; }, 3000);
+      } catch (err) {
+        msg.textContent = err.message;
+      }
+    };
+
+    async function open3dModel(item) {
+      active3dItem = item;
+      document.getElementById('dashboardView').classList.add('hidden');
+      document.getElementById('viewer3dView').classList.remove('hidden');
+      document.getElementById('active3dTitle').textContent = item.name;
+      document.getElementById('loading3dOverlay').style.display = 'flex';
+      document.getElementById('loading3dOverlay').textContent = 'Memuat engine 3D & model...';
+
+      const [{ THREE, OrbitControls, GLTFLoader, OBJLoader, STLLoader, ColladaLoader }, rawRes, annRes] = await Promise.all([
+        ensureThree(),
+        fetch(`${API_BASE}/raw?path=${encodeURIComponent(item.path)}`),
+        fetch(`${API_BASE}/contents?path=${encodeURIComponent('pdfs/.annotations/' + item.name + '.json')}`)
+      ]);
+
+      const buf = await rawRes.arrayBuffer();
+      ann3d = [];
+      ann3dSha = item.annotationSha || null;
+      if (annRes.ok) {
+        const aj = await annRes.json();
+        ann3dSha = aj.sha;
+        if (aj.content) ann3d = JSON.parse(base64ToUtf8(aj.content)).annotations || [];
+      }
+      selected3dId = null;
+
+      dispose3d();
+      const wrap = document.getElementById('canvas3dWrap');
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#0b1120');
+
+      const camera = new THREE.PerspectiveCamera(45, wrap.clientWidth / wrap.clientHeight, 0.05, 500);
+      camera.position.set(4, 3, 5);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      wrap.prepend(renderer.domElement);
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 1.1));
+      const dir = new THREE.DirectionalLight(0xffffff, 1.3);
+      dir.position.set(5, 10, 7);
+      scene.add(dir);
+      scene.add(new THREE.GridHelper(12, 24, 0x334155, 0x1e293b));
+
+      const modelGroup = new THREE.Group();
+      const annGroup = new THREE.Group();
+      scene.add(modelGroup);
+      scene.add(annGroup);
+
+      const lower = item.name.toLowerCase();
+      let obj3d = null;
+      if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
+        const gltf = await new GLTFLoader().parseAsync(buf, '');
+        obj3d = gltf.scene;
+      } else if (lower.endsWith('.obj')) {
+        obj3d = new OBJLoader().parse(new TextDecoder().decode(buf));
+      } else if (lower.endsWith('.stl')) {
+        const geo = new STLLoader().parse(buf);
+        obj3d = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.45, metalness: 0.1 }));
+      } else if (lower.endsWith('.dae')) {
+        const dae = new ColladaLoader().parse(new TextDecoder().decode(buf), '');
+        obj3d = dae.scene;
+      }
+
+      if (obj3d) {
+        const box = new THREE.Box3().setFromObject(obj3d);
+        const size = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z) || 1;
+        const normScale = 4 / maxDim;
+        obj3d.scale.multiplyScalar(normScale);
+        obj3d.position.sub(center.multiplyScalar(normScale));
+        modelGroup.add(obj3d);
+      }
+
+      document.getElementById('loading3dOverlay').style.display = 'none';
+
+      const raycaster = new THREE.Raycaster();
+      threeCtx = { scene, camera, renderer, controls, modelGroup, annGroup, raycaster, animId: 0 };
+
+      let draggingPinId = null;
+      const getMouseNdc = (ev) => {
+        const r = renderer.domElement.getBoundingClientRect();
+        return new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+      };
+
+      renderer.domElement.onpointerdown = (ev) => {
+        if (tool3d === 'orbit') return;
+        const ndc = getMouseNdc(ev);
+        raycaster.setFromCamera(ndc, camera);
+
+        if (tool3d === 'move3d') {
+          const pinHits = raycaster.intersectObjects(annGroup.children, false);
+          const hitPin = pinHits.find(h => h.object.userData?.annId);
+          if (hitPin) {
+            draggingPinId = hitPin.object.userData.annId;
+            selected3dId = draggingPinId;
+            renderer.domElement.setPointerCapture(ev.pointerId);
+            render3dAnnotations();
+            render3dSidebar();
+          }
+          return;
+        }
+
+        const hits = raycaster.intersectObjects(modelGroup.children, true);
+        if (!hits.length) return;
+        const pt = hits[0].point;
+
+        if (tool3d === 'pin3d') {
+          const id = 'pin3d_' + Date.now();
+          selected3dId = id;
+          ann3d.push({
+            id,
+            type: 'pin3d',
+            color: color3d,
+            pos: { x: pt.x, y: pt.y, z: pt.z },
+            camPos: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+            camTarget: { x: controls.target.x, y: controls.target.y, z: controls.target.z },
+            text: '',
+            createdAt: new Date().toISOString()
+          });
+          render3dAnnotations();
+          render3dSidebar();
+          schedule3dAutosave();
+        } else if (tool3d === 'measure3d') {
+          if (!measureStartPt) {
+            measureStartPt = { x: pt.x, y: pt.y, z: pt.z };
+            document.getElementById('save3dMsg').textContent = 'Klik titik kedua pada model...';
+          } else {
+            const id = 'm3d_' + Date.now();
+            selected3dId = id;
+            ann3d.push({
+              id,
+              type: 'measure3d',
+              color: color3d,
+              p1: measureStartPt,
+              p2: { x: pt.x, y: pt.y, z: pt.z },
+              text: '',
+              createdAt: new Date().toISOString()
+            });
+            measureStartPt = null;
+            document.getElementById('save3dMsg').textContent = '';
+            render3dAnnotations();
+            render3dSidebar();
+            schedule3dAutosave();
+          }
+        }
+      };
+
+      renderer.domElement.onpointermove = (ev) => {
+        if (!draggingPinId || tool3d !== 'move3d') return;
+        raycaster.setFromCamera(getMouseNdc(ev), camera);
+        const hits = raycaster.intersectObjects(modelGroup.children, true);
+        if (hits.length) {
+          const pt = hits[0].point;
+          ann3d = ann3d.map(a => a.id === draggingPinId ? { ...a, pos: { x: pt.x, y: pt.y, z: pt.z } } : a);
+          render3dAnnotations();
+        }
+      };
+
+      renderer.domElement.onpointerup = () => {
+        if (draggingPinId) {
+          draggingPinId = null;
+          schedule3dAutosave();
+        }
+      };
+
+      const animate = () => {
+        if (!threeCtx) return;
+        threeCtx.animId = requestAnimationFrame(animate);
+        controls.update();
+        renderer.render(scene, camera);
+        update3dLabelPositions();
+      };
+      animate();
+      render3dAnnotations();
+      render3dSidebar();
+    }
 
     loadDocs();
   </script>

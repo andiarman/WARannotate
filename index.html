@@ -142,6 +142,7 @@
           <button class="tab" data-filter="sudah_anotate" onclick="setFilter('sudah_anotate', this)">Sudah Anotate</button>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span id="offlineStatusPill" class="badge hidden" style="background:rgba(245,158,11,.15);color:#fbbf24;border:1px solid rgba(245,158,11,.35);cursor:pointer;" onclick="syncPendingQueue()" title="Klik untuk sinkronisasi manual ke GitHub"></span>
           <input id="searchBox" class="search" type="text" placeholder="Cari file PDF..." oninput="renderList()" />
           <button class="btn" onclick="loadDocs()" title="Muat ulang daftar">&#8635;</button>
           <button class="btn" onclick="toggleTheme()" id="themeBtn" title="Ganti tema Gelap / Terang" style="padding:7px 10px;"></button>
@@ -170,6 +171,7 @@
         <button class="btn" onclick="backToDashboard()">&larr; Daftar PDF</button>
         <strong id="activeTitle" style="font-size:14px;"></strong>
         <span id="activeStatusBadge" class="badge badge-new">Baru Masuk</span>
+        <span id="netStatusBadge" class="badge hidden" style="background:rgba(245,158,11,.15);color:#fbbf24;border:1px solid rgba(245,158,11,.35);cursor:pointer;" onclick="syncPendingQueue()" title="Klik untuk sinkronisasi ke GitHub"></span>
         <span id="dirtyBadge" class="hidden" style="font-size:11px;color:#818cf8;">&bull; Belum disimpan</span>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -587,9 +589,170 @@
       }
     };
 
+    // --- Client-Side Offline Emergency Cache & Auto-Sync Queue (IndexedDB) ---
+    const IDB_NAME = 'warannotate_offline_v1';
+    let idbPromise = null;
+    function getIDB() {
+      if (idbPromise) return idbPromise;
+      idbPromise = new Promise((resolve, reject) => {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          ['docsList', 'pdfFiles', 'draftAnnotations', 'pendingSync'].forEach(s => {
+            if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id' });
+          });
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      return idbPromise;
+    }
+    async function idbPut(store, obj) {
+      try {
+        const db = await getIDB();
+        return await new Promise((res, rej) => {
+          const tx = db.transaction(store, 'readwrite');
+          tx.objectStore(store).put(obj);
+          tx.oncomplete = () => res();
+          tx.onerror = () => rej(tx.error);
+        });
+      } catch (_) {}
+    }
+    async function idbGet(store, id) {
+      try {
+        const db = await getIDB();
+        return await new Promise((res, rej) => {
+          const tx = db.transaction(store, 'readonly');
+          const r = tx.objectStore(store).get(id);
+          r.onsuccess = () => res(r.result || null);
+          r.onerror = () => rej(r.error);
+        });
+      } catch (_) { return null; }
+    }
+    async function idbGetAll(store) {
+      try {
+        const db = await getIDB();
+        return await new Promise((res, rej) => {
+          const tx = db.transaction(store, 'readonly');
+          const r = tx.objectStore(store).getAll();
+          r.onsuccess = () => res(r.result || []);
+          r.onerror = () => rej(r.error);
+        });
+      } catch (_) { return []; }
+    }
+    async function idbDel(store, id) {
+      try {
+        const db = await getIDB();
+        return await new Promise((res, rej) => {
+          const tx = db.transaction(store, 'readwrite');
+          tx.objectStore(store).delete(id);
+          tx.oncomplete = () => res();
+          tx.onerror = () => rej(tx.error);
+        });
+      } catch (_) {}
+    }
+
+    async function updateNetBadges(syncing = false) {
+      const pending = await idbGetAll('pendingSync');
+      const count = pending.length;
+      const offline = !navigator.onLine;
+      const text = syncing
+        ? `Menyinkronkan (${count})...`
+        : offline
+          ? (count > 0 ? `Offline • ${count} tertunda` : 'Mode Offline Darurat')
+          : (count > 0 ? `${count} menunggu sync` : '');
+      ['offlineStatusPill', 'netStatusBadge'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.textContent = text;
+        el.classList.toggle('hidden', !text);
+      });
+    }
+
+    let isSyncingQueue = false;
+    window.syncPendingQueue = async () => {
+      if (isSyncingQueue || !navigator.onLine) { updateNetBadges(); return; }
+      const pending = await idbGetAll('pendingSync');
+      if (!pending.length) { updateNetBadges(); return; }
+      isSyncingQueue = true;
+      await updateNetBadges(true);
+      let synced = 0;
+      for (const job of pending) {
+        try {
+          if (job.type === 'save_annotations') {
+            const annPath = `pdfs/.annotations/${job.fileName}.json`;
+            let latestSha = job.sha || null;
+            const chk = await fetch(`${API_BASE}/contents?path=${encodeURIComponent(annPath)}`);
+            if (chk.ok) latestSha = (await chk.json()).sha;
+            const payload = {
+              fileName: job.fileName,
+              fileSha: job.fileSha,
+              status: job.annotations.length > 0 ? 'sudah_anotate' : 'baru_masuk',
+              updatedAt: job.updatedAt || new Date().toISOString(),
+              updatedBy: 'Andi',
+              annotations: job.annotations
+            };
+            const res = await fetch(`${API_BASE}/contents`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                path: annPath,
+                message: `Offline sync annotations for ${job.fileName} (${job.annotations.length} items)`,
+                content: utf8ToBase64(JSON.stringify(payload, null, 2)),
+                ...(latestSha ? { sha: latestSha } : {})
+              })
+            });
+            if (!res.ok) continue;
+            const data = await res.json();
+            if (activeItem && activeItem.path === job.id) {
+              annSha = data.content?.sha || latestSha;
+              const msg = document.getElementById('saveMsg');
+              if (msg) msg.textContent = 'Tersinkron ke GitHub!';
+            }
+            if (job.includeFlattenedPdf && window.rustExportAnnotatedPdf) {
+              const cachedPdf = await idbGet('pdfFiles', job.id);
+              if (cachedPdf?.bytes) {
+                const outBytes = window.rustExportAnnotatedPdf(new Uint8Array(cachedPdf.bytes), JSON.stringify(job.annotations));
+                const expPath = `pdfs/annotated/${job.fileName}`;
+                let expSha;
+                const chkE = await fetch(`${API_BASE}/contents?path=${encodeURIComponent(expPath)}`);
+                if (chkE.ok) expSha = (await chkE.json()).sha;
+                await fetch(`${API_BASE}/contents`, {
+                  method: 'PUT',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    path: expPath,
+                    message: `Offline sync annotated PDF: ${job.fileName}`,
+                    content: uint8ToBase64(outBytes),
+                    ...(expSha ? { sha: expSha } : {})
+                  })
+                });
+              }
+            }
+            await idbDel('pendingSync', job.id);
+            synced++;
+          }
+        } catch (_) {
+          // Stop early if network drops again mid-sync
+          break;
+        }
+      }
+      isSyncingQueue = false;
+      await updateNetBadges(false);
+      if (synced > 0) {
+        if (!document.getElementById('dashboardView').classList.contains('hidden')) loadDocs();
+        else loadCommitHistory();
+      }
+    };
+
+    window.addEventListener('online', () => { updateNetBadges(); syncPendingQueue(); });
+    window.addEventListener('offline', () => { updateNetBadges(); });
+
     window.loadDocs = async () => {
       showErr(null);
+      updateNetBadges();
       try {
+        if (!navigator.onLine) throw new Error('offline');
         const [hRes, dRes] = await Promise.all([
           fetch(`${API_BASE}/health`).catch(() => null),
           fetch(`${API_BASE}/contents?path=pdfs`)
@@ -598,7 +761,7 @@
           const health = await hRes.json();
           document.getElementById('tokenWarn').classList.toggle('hidden', Boolean(health.hasToken));
         }
-        if (dRes.status === 404) { docs = []; renderList(); return; }
+        if (dRes.status === 404) { docs = []; await idbPut('docsList', { id: 'main', docs: [] }); renderList(); return; }
         if (!dRes.ok) {
           const errJson = await dRes.json().catch(() => ({}));
           throw new Error(errJson.message || `Gagal membaca daftar PDF (${dRes.status})`);
@@ -636,9 +799,25 @@
             annotationSha: ann?.sha
           };
         });
+        await idbPut('docsList', { id: 'main', docs });
         renderList();
+        syncPendingQueue();
       } catch (err) {
-        showErr(err.message);
+        const cached = await idbGet('docsList', 'main');
+        const pending = await idbGetAll('pendingSync');
+        const pendMap = new Map(pending.map(p => [p.id, p]));
+        if (cached?.docs?.length) {
+          docs = cached.docs.map(d => {
+            const p = pendMap.get(d.path);
+            if (!p) return d;
+            const cnt = p.annotations?.length || 0;
+            return { ...d, annotationCount: cnt, status: cnt > 0 ? 'sudah_anotate' : 'baru_masuk' };
+          });
+          renderList();
+          updateNetBadges();
+        } else {
+          showErr(navigator.onLine ? err.message : 'Sedang offline dan belum ada cache lokal PDF.');
+        }
       }
     };
 
@@ -764,17 +943,41 @@
       document.getElementById('activeTitle').textContent = item.name;
       document.getElementById('pagesArea').innerHTML = '<div style="text-align:center;padding:60px;color:#94a3b8;">Merender PDF...</div>';
 
-      const [rawRes, annRes] = await Promise.all([
-        fetch(`${API_BASE}/raw?path=${encodeURIComponent(item.path)}`),
-        fetch(`${API_BASE}/contents?path=${encodeURIComponent('pdfs/.annotations/' + item.name + '.json')}`)
-      ]);
-      activeRawBytes = new Uint8Array(await rawRes.arrayBuffer());
+      let loadedFromOffline = false;
       annotations = [];
       annSha = item.annotationSha || null;
-      if (annRes.ok) {
-        const aj = await annRes.json();
-        annSha = aj.sha;
-        if (aj.content) annotations = JSON.parse(base64ToUtf8(aj.content)).annotations || [];
+      try {
+        if (!navigator.onLine) throw new Error('offline');
+        const [rawRes, annRes] = await Promise.all([
+          fetch(`${API_BASE}/raw?path=${encodeURIComponent(item.path)}`),
+          fetch(`${API_BASE}/contents?path=${encodeURIComponent('pdfs/.annotations/' + item.name + '.json')}`)
+        ]);
+        if (!rawRes.ok) throw new Error('Gagal memuat PDF');
+        activeRawBytes = new Uint8Array(await rawRes.arrayBuffer());
+        await idbPut('pdfFiles', { id: item.path, bytes: activeRawBytes.buffer.slice(0), sha: item.sha });
+        if (annRes.ok) {
+          const aj = await annRes.json();
+          annSha = aj.sha;
+          if (aj.content) annotations = JSON.parse(base64ToUtf8(aj.content)).annotations || [];
+        }
+      } catch (_) {
+        loadedFromOffline = true;
+        const cachedPdf = await idbGet('pdfFiles', item.path);
+        if (!cachedPdf?.bytes) {
+          document.getElementById('pagesArea').innerHTML = '<div style="text-align:center;padding:60px;color:#f87171;">Internet terputus dan file PDF ini belum tersimpan di cache offline.</div>';
+          return;
+        }
+        activeRawBytes = new Uint8Array(cachedPdf.bytes);
+        const draft = await idbGet('draftAnnotations', item.path);
+        if (draft?.annotations) annotations = draft.annotations;
+      }
+
+      // If there is an unsynced local draft in pendingSync, prefer it over older remote data
+      const pendingJob = await idbGet('pendingSync', item.path);
+      if (pendingJob?.annotations) {
+        annotations = pendingJob.annotations;
+      } else if (!loadedFromOffline) {
+        await idbPut('draftAnnotations', { id: item.path, annotations });
       }
       history = [{
         label: 'Dokumen dibuka',
@@ -1950,6 +2153,36 @@
       isSavingNow = true;
       clearTimeout(autosaveTimer);
       const msg = document.getElementById('saveMsg');
+
+      // Always persist locally first as emergency client-side backup
+      await idbPut('draftAnnotations', { id: activeItem.path, annotations });
+      if (activeRawBytes) {
+        await idbPut('pdfFiles', { id: activeItem.path, bytes: activeRawBytes.buffer.slice(0), sha: activeItem.sha });
+      }
+
+      const queueOfflineSave = async () => {
+        await idbPut('pendingSync', {
+          id: activeItem.path,
+          type: 'save_annotations',
+          fileName: activeItem.name,
+          fileSha: activeItem.sha,
+          sha: annSha,
+          includeFlattenedPdf,
+          annotations: JSON.parse(JSON.stringify(annotations)),
+          updatedAt: new Date().toISOString()
+        });
+        document.getElementById('dirtyBadge').classList.add('hidden');
+        const t = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        msg.textContent = `Tersimpan lokal (${t}) — sync saat online`;
+        await updateNetBadges();
+      };
+
+      if (!navigator.onLine) {
+        await queueOfflineSave();
+        isSavingNow = false;
+        return;
+      }
+
       msg.textContent = includeFlattenedPdf ? 'Menyimpan & export PDF...' : 'Autosave ke GitHub...';
       try {
         const payload = {
@@ -1995,12 +2228,14 @@
           });
         }
 
+        await idbDel('pendingSync', activeItem.path);
         document.getElementById('dirtyBadge').classList.add('hidden');
         const t = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         msg.textContent = includeFlattenedPdf ? `Tersimpan (${t})` : `Autosaved (${t})`;
+        await updateNetBadges();
         loadCommitHistory();
       } catch (err) {
-        msg.textContent = err.message;
+        await queueOfflineSave();
       } finally {
         isSavingNow = false;
       }

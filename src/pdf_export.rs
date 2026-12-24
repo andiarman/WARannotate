@@ -64,26 +64,79 @@ fn escape_pdf_text(s: &str) -> String {
     out
 }
 
-fn get_page_size(doc: &Document, page_id: lopdf::ObjectId) -> (f64, f64) {
-    if let Ok(page_dict) = doc.get_dictionary(page_id) {
-        if let Ok(Object::Array(arr)) = page_dict.get(b"MediaBox") {
-            if arr.len() == 4 {
-                let to_f = |o: &Object| -> f64 {
-                    match o {
-                        Object::Integer(i) => *i as f64,
-                        Object::Real(f) => *f as f64,
-                        _ => 0.0,
-                    }
-                };
-                let w = (to_f(&arr[2]) - to_f(&arr[0])).abs();
-                let h = (to_f(&arr[3]) - to_f(&arr[1])).abs();
-                if w > 10.0 && h > 10.0 {
-                    return (w, h);
+fn get_inherited_attr<'a>(
+    doc: &'a Document,
+    start_id: lopdf::ObjectId,
+    key: &[u8],
+) -> Option<&'a Object> {
+    let mut cur = Some(start_id);
+    let mut depth = 0;
+    while let Some(id) = cur {
+        if depth > 16 {
+            break;
+        }
+        depth += 1;
+        let dict = doc.get_dictionary(id).ok()?;
+        if let Ok(obj) = dict.get(key) {
+            return Some(obj);
+        }
+        cur = match dict.get(b"Parent") {
+            Ok(Object::Reference(pid)) => Some(*pid),
+            _ => None,
+        };
+    }
+    None
+}
+
+fn parse_rect_box(doc: &Document, obj: &Object) -> Option<(f64, f64, f64, f64)> {
+    let resolved = match obj {
+        Object::Reference(id) => doc.get_object(*id).ok()?,
+        other => other,
+    };
+    if let Object::Array(arr) = resolved {
+        if arr.len() == 4 {
+            let to_f = |o: &Object| -> f64 {
+                match o {
+                    Object::Integer(i) => *i as f64,
+                    Object::Real(f) => *f as f64,
+                    _ => 0.0,
                 }
+            };
+            let a = to_f(&arr[0]);
+            let b = to_f(&arr[1]);
+            let c = to_f(&arr[2]);
+            let d = to_f(&arr[3]);
+            let x0 = a.min(c);
+            let y0 = b.min(d);
+            let w = (c - a).abs();
+            let h = (d - b).abs();
+            if w > 10.0 && h > 10.0 {
+                return Some((x0, y0, w, h));
             }
         }
     }
-    (595.28, 841.89)
+    None
+}
+
+/// Returns (x0, y0, bw, bh, rot_deg) using CropBox (preferred, matches PDF.js) or MediaBox,
+/// walking up the /Pages Parent chain as required by the PDF spec.
+fn get_page_box_and_rot(doc: &Document, page_id: lopdf::ObjectId) -> (f64, f64, f64, f64, i64) {
+    let box_rect = get_inherited_attr(doc, page_id, b"CropBox")
+        .and_then(|o| parse_rect_box(doc, o))
+        .or_else(|| {
+            get_inherited_attr(doc, page_id, b"MediaBox").and_then(|o| parse_rect_box(doc, o))
+        })
+        .unwrap_or((0.0, 0.0, 595.28, 841.89));
+
+    let rot = get_inherited_attr(doc, page_id, b"Rotate")
+        .and_then(|o| match o {
+            Object::Integer(i) => Some(*i),
+            Object::Real(f) => Some(*f as i64),
+            _ => None,
+        })
+        .unwrap_or(0);
+    let norm_rot = ((rot % 360) + 360) % 360;
+    (box_rect.0, box_rect.1, box_rect.2, box_rect.3, norm_rot)
 }
 
 /// Pure-Rust WASM PDF annotation flattener using `lopdf`.
@@ -119,8 +172,29 @@ pub fn export_annotated_pdf(
             continue;
         }
 
-        let (pw, ph) = get_page_size(&doc, page_id);
+        let (x0, y0, bw, bh, rot) = get_page_box_and_rot(&doc, page_id);
+        let (pw, ph) = if rot == 90 || rot == 270 {
+            (bh, bw)
+        } else {
+            (bw, bh)
+        };
         let mut ops = String::from("q\n");
+        match rot {
+            90 => {
+                let _ = writeln!(ops, "0 1 -1 0 {:.3} {:.3} cm", x0 + bw, y0);
+            }
+            180 => {
+                let _ = writeln!(ops, "-1 0 0 -1 {:.3} {:.3} cm", x0 + bw, y0 + bh);
+            }
+            270 => {
+                let _ = writeln!(ops, "0 -1 1 0 {:.3} {:.3} cm", x0, y0 + bh);
+            }
+            _ => {
+                if x0.abs() > 1e-6 || y0.abs() > 1e-6 {
+                    let _ = writeln!(ops, "1 0 0 1 {x0:.3} {y0:.3} cm");
+                }
+            }
+        }
 
         for ann in page_anns {
             let (r, g, b) = parse_hex_rgb(&ann.color);
@@ -463,9 +537,13 @@ pub fn export_annotated_pdf(
 
         ops.push_str("Q\n");
 
+        let inherited_res = get_inherited_attr(&doc, page_id, b"Resources").cloned();
         if let Ok(page_dict) = doc.get_dictionary_mut(page_id) {
             if !page_dict.has(b"Resources") {
-                page_dict.set("Resources", dictionary! {});
+                page_dict.set(
+                    "Resources",
+                    inherited_res.unwrap_or_else(|| Object::Dictionary(dictionary! {})),
+                );
             }
         }
         let res_obj_id = {
@@ -492,6 +570,9 @@ pub fn export_annotated_pdf(
                 }
             }
         } else if let Ok(page_dict) = doc.get_dictionary_mut(page_id) {
+            if !page_dict.has(b"Resources") {
+                page_dict.set("Resources", dictionary! {});
+            }
             if let Ok(Object::Dictionary(res_dict)) = page_dict.get_mut(b"Resources") {
                 if !res_dict.has(b"Font") {
                     res_dict.set("Font", dictionary! {});
@@ -508,6 +589,10 @@ pub fn export_annotated_pdf(
             }
         }
 
+        // Wrap existing page Contents in q ... Q so any leftover CTM (cm) from CAD/PDF generators
+        // cannot shift or scale our appended annotation stream.
+        let q_prefix_id = doc.add_object(Stream::new(dictionary! {}, b"q\n".to_vec()));
+        let q_suffix_id = doc.add_object(Stream::new(dictionary! {}, b"\nQ\n".to_vec()));
         let stream_id = doc.add_object(Stream::new(dictionary! {}, ops.into_bytes()));
         let existing_contents = {
             let page_dict = doc.get_dictionary(page_id).map_err(|e| e.to_string())?;
@@ -516,14 +601,23 @@ pub fn export_annotated_pdf(
 
         if let Ok(page_dict) = doc.get_dictionary_mut(page_id) {
             match existing_contents {
-                Some(Object::Array(mut arr)) => {
-                    arr.push(Object::Reference(stream_id));
-                    page_dict.set("Contents", Object::Array(arr));
+                Some(Object::Array(arr)) => {
+                    let mut wrapped = Vec::with_capacity(arr.len() + 3);
+                    wrapped.push(Object::Reference(q_prefix_id));
+                    wrapped.extend(arr);
+                    wrapped.push(Object::Reference(q_suffix_id));
+                    wrapped.push(Object::Reference(stream_id));
+                    page_dict.set("Contents", Object::Array(wrapped));
                 }
                 Some(Object::Reference(old_id)) => {
                     page_dict.set(
                         "Contents",
-                        Object::Array(vec![Object::Reference(old_id), Object::Reference(stream_id)]),
+                        Object::Array(vec![
+                            Object::Reference(q_prefix_id),
+                            Object::Reference(old_id),
+                            Object::Reference(q_suffix_id),
+                            Object::Reference(stream_id),
+                        ]),
                     );
                 }
                 _ => {

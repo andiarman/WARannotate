@@ -2,7 +2,7 @@
   "fileName": "ATUNK PROJECT - CONSDOC (PROGRES).pdf",
   "fileSha": "893bc5e75a169544689d9c468b67e0e440efe23a",
   "status": "sudah_anotate",
-  "updatedAt": "2026-12-24T11:23:21.891Z",
+  "updatedAt": "2026-12-24T11:26:12.836Z",
   "updatedBy": "Andi",
   "annotations": [
     {
@@ -405,49 +405,18 @@
       "updatedAt": "2026-12-24T11:06:42.493Z"
     },
     {
-      "id": "ann_1798111383518",
+      "id": "ann_1798111566860",
       "page": 1,
-      "type": "cloud",
+      "type": "stamp",
       "color": "#facc15",
-      "strokeWidth": 2.5,
-      "opacity": 0.95,
-      "x": 0.1746431570109152,
-      "y": 0.14188435389140439,
-      "width": 0.1349379788518052,
-      "height": 0.0785431705574525,
+      "x": 0.2420823821893367,
+      "y": 0.10793351198318735,
+      "width": 0.18,
+      "height": 0.04,
+      "stampLabel": "APPROVED",
       "author": "Andi",
-      "createdAt": "2026-12-24T11:23:03.518Z",
-      "updatedAt": "2026-12-24T11:23:10.302Z"
-    },
-    {
-      "id": "ann_1798111391434",
-      "page": 1,
-      "type": "cloud",
-      "color": "#f43f5e",
-      "strokeWidth": 2.5,
-      "opacity": 0.95,
-      "x": 0.35018198828452984,
-      "y": 0.13259433918497623,
-      "width": 0.09254590089735515,
-      "height": 0.07854314156212885,
-      "author": "Andi",
-      "createdAt": "2026-12-24T11:23:11.434Z",
-      "updatedAt": "2026-12-24T11:23:12.406Z"
-    },
-    {
-      "id": "ann_1798111395699",
-      "page": 1,
-      "type": "cloud",
-      "color": "#0f172a",
-      "strokeWidth": 2.5,
-      "opacity": 0.95,
-      "x": 0.47676088731895466,
-      "y": 0.12583799384835215,
-      "width": 0.11463753214210742,
-      "height": 0.09205591922134801,
-      "author": "Andi",
-      "createdAt": "2026-12-24T11:23:15.699Z",
-      "updatedAt": "2026-12-24T11:23:19.650Z"
+      "createdAt": "2026-12-24T11:26:06.860Z",
+      "updatedAt": "2026-12-24T11:26:07.970Z"
     }
   ]
 }

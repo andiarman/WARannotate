@@ -2,7 +2,7 @@
   "fileName": "ATUNK PROJECT - CONSDOC (PROGRES).pdf",
   "fileSha": "893bc5e75a169544689d9c468b67e0e440efe23a",
   "status": "sudah_anotate",
-  "updatedAt": "2026-12-24T11:52:34.191Z",
+  "updatedAt": "2026-12-24T11:52:42.023Z",
   "updatedBy": "Andi",
   "annotations": [
     {
@@ -409,14 +409,14 @@
       "page": 1,
       "type": "stamp",
       "color": "#facc15",
-      "x": 0.21163165062841105,
-      "y": 0.07921883408643851,
+      "x": 0.13341539000183675,
+      "y": 0.10708902318234112,
       "width": 0.015,
       "height": 0.012,
       "stampLabel": "APPROVED",
       "author": "Andi",
       "createdAt": "2026-12-24T11:26:06.860Z",
-      "updatedAt": "2026-12-24T11:52:31.919Z"
+      "updatedAt": "2026-12-24T11:52:39.739Z"
     }
   ]
 }

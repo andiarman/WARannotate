@@ -33,6 +33,7 @@ pub struct PdfAnnotation {
     pub author: String,
     pub created_at: String,
     pub updated_at: String,
+    pub resolved: Option<bool>,
 }
 
 fn parse_hex_rgb(hex: &str) -> (f64, f64, f64) {
@@ -279,6 +280,67 @@ pub fn export_annotated_pdf(
                             ny + 3.0
                         );
                     }
+                }
+                "cloud" => {
+                    let arcs_x = ((w / 18.0).round() as usize).max(2);
+                    let arcs_y = ((h / 18.0).round() as usize).max(2);
+                    let dx = w / arcs_x as f64;
+                    let dy = h / arcs_y as f64;
+                    let bulge_x = (dx * 0.45).min(12.0);
+                    let bulge_y = (dy * 0.45).min(12.0);
+                    let _ = write!(ops, "q {r:.3} {g:.3} {b:.3} RG {sw:.2} w {x:.2} {y_top:.2} m ");
+                    // Top edge (left -> right)
+                    for i in 0..arcs_x {
+                        let x0 = x + i as f64 * dx;
+                        let x1 = x0 + dx;
+                        let _ = write!(ops, "{:.2} {:.2} {:.2} {:.2} {x1:.2} {y_top:.2} c ", x0 + dx * 0.25, y_top + bulge_x, x0 + dx * 0.75, y_top + bulge_x);
+                    }
+                    // Right edge (top -> bottom)
+                    for i in 0..arcs_y {
+                        let y0 = y_top - i as f64 * dy;
+                        let y1 = y0 - dy;
+                        let _ = write!(ops, "{:.2} {:.2} {:.2} {:.2} {:.2} {y1:.2} c ", x + w + bulge_y, y0 - dy * 0.25, x + w + bulge_y, y0 - dy * 0.75, x + w);
+                    }
+                    // Bottom edge (right -> left)
+                    for i in 0..arcs_x {
+                        let x0 = x + w - i as f64 * dx;
+                        let x1 = x0 - dx;
+                        let _ = write!(ops, "{:.2} {:.2} {:.2} {:.2} {x1:.2} {y_bottom:.2} c ", x0 - dx * 0.25, y_bottom - bulge_x, x0 - dx * 0.75, y_bottom - bulge_x);
+                    }
+                    // Left edge (bottom -> top)
+                    for i in 0..arcs_y {
+                        let y0 = y_bottom + i as f64 * dy;
+                        let y1 = y0 + dy;
+                        let _ = write!(ops, "{:.2} {:.2} {:.2} {:.2} {x:.2} {y1:.2} c ", x - bulge_y, y0 + dy * 0.25, x - bulge_y, y0 + dy * 0.75);
+                    }
+                    ops.push_str("S Q\n");
+                }
+                "callout" => {
+                    let sx = ann.x * pw;
+                    let sy = ph - ann.y * ph;
+                    let bx = ann.x2.unwrap_or(ann.x + 0.12) * pw;
+                    let by = ph - ann.y2.unwrap_or(ann.y - 0.08) * ph;
+                    let txt = ann.text.as_deref().unwrap_or("Callout");
+                    let box_w = (txt.len() as f64 * 6.5 + 18.0).max(75.0);
+                    let box_h = 22.0;
+                    let angle = (sy - by).atan2(sx - bx);
+                    let head = 9.0;
+                    let p1x = sx - head * (angle - std::f64::consts::FRAC_PI_6).cos();
+                    let p1y = sy - head * (angle - std::f64::consts::FRAC_PI_6).sin();
+                    let p2x = sx - head * (angle + std::f64::consts::FRAC_PI_6).cos();
+                    let p2y = sy - head * (angle + std::f64::consts::FRAC_PI_6).sin();
+                    let escaped = escape_pdf_text(txt);
+                    let _ = writeln!(
+                        ops,
+                        "q {r:.3} {g:.3} {b:.3} RG {r:.3} {g:.3} {b:.3} rg {sw:.2} w \
+                        {bx:.2} {by:.2} m {sx:.2} {sy:.2} l S \
+                        {sx:.2} {sy:.2} m {p1x:.2} {p1y:.2} l {p2x:.2} {p2y:.2} l h f \
+                        0.06 0.09 0.16 rg {bx:.2} {:.2} {box_w:.2} {box_h:.2} re B \
+                        {r:.3} {g:.3} {b:.3} rg BT /WAR_F1 10 Tf {:.2} {:.2} Td ({escaped}) Tj ET Q",
+                        by - box_h * 0.5,
+                        bx + 8.0,
+                        by - 3.0
+                    );
                 }
                 _ => {}
             }

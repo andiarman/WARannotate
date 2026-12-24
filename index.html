@@ -148,8 +148,10 @@
         <button class="tool-btn" data-tool="strikethrough">Coret</button>
         <button class="tool-btn" data-tool="pen">Pena</button>
         <button class="tool-btn" data-tool="rect">Kotak</button>
+        <button class="tool-btn" data-tool="cloud" title="Revision Cloud (Shortcut: C)">Cloud</button>
         <button class="tool-btn" data-tool="circle">Lingkaran</button>
         <button class="tool-btn" data-tool="arrow">Panah</button>
+        <button class="tool-btn" data-tool="callout" title="Panah + Kotak Catatan">Callout</button>
         <button class="tool-btn" data-tool="text">Teks</button>
         <button class="tool-btn" data-tool="note">Note</button>
         <button class="tool-btn" data-tool="stamp">Stempel</button>
@@ -164,6 +166,10 @@
 
       <div class="tool-group">
         <div id="colorPalette" style="display:flex;gap:6px;padding:0 8px;"></div>
+        <select id="toolChestSelect" onchange="applyToolChest(this.value)" title="Tool Chest (Preset Alat Favorit)" style="background:#1e293b;border:1px solid #334155;border-radius:6px;padding:4px 6px;font-size:11px;max-width:130px;">
+          <option value="">Tool Chest...</option>
+        </select>
+        <button class="tool-btn" onclick="saveToToolChest()" title="Simpan alat, warna & ketebalan saat ini ke Tool Chest">+ Preset</button>
         <select id="strokeSelect" style="background:#1e293b;border:1px solid #334155;border-radius:6px;padding:4px 6px;font-size:11px;">
           <option value="1.5">1.5px</option>
           <option value="2.5" selected>2.5px</option>
@@ -187,10 +193,18 @@
           <button id="tabHist" class="tab" style="flex:1;border-radius:0;padding:10px;" onclick="switchSideTab('hist')">Riwayat (<span id="histCount">1</span>)</button>
         </div>
         <div id="annsPane" style="display:flex;flex-direction:column;flex:1;min-height:0;">
+          <div style="display:flex;gap:4px;padding:8px 12px;border-bottom:1px solid var(--border);background:#0b1220;">
+            <button class="tab active" data-pfilter="all" onclick="setPunchFilter('all', this)" style="flex:1;padding:4px 6px;font-size:11px;">Semua</button>
+            <button class="tab" data-pfilter="open" onclick="setPunchFilter('open', this)" style="flex:1;padding:4px 6px;font-size:11px;">Open</button>
+            <button class="tab" data-pfilter="resolved" onclick="setPunchFilter('resolved', this)" style="flex:1;padding:4px 6px;font-size:11px;">Resolved</button>
+          </div>
           <div id="editorBox" class="editor-box hidden">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
               <span id="editorTitle" style="font-size:12px;font-weight:700;color:#a5b4fc;">Edit</span>
-              <button class="btn btn-danger" style="padding:3px 8px;font-size:11px;" onclick="deleteSelected()">Hapus</button>
+              <div style="display:flex;gap:4px;">
+                <button id="resolveToggleBtn" class="btn" style="padding:3px 8px;font-size:11px;" onclick="toggleSelectedResolved()">Resolved</button>
+                <button class="btn btn-danger" style="padding:3px 8px;font-size:11px;" onclick="deleteSelected()">Hapus</button>
+              </div>
             </div>
             <textarea id="editorText" rows="3" placeholder="Tambahkan catatan / teks..."></textarea>
           </div>
@@ -273,9 +287,63 @@
     const COLORS = ['#facc15', '#22c55e', '#38bdf8', '#f43f5e', '#a855f7', '#fb923c', '#0f172a'];
     const TOOL_NAMES = {
       highlight: 'Highlight', underline: 'Underline', strikethrough: 'Coret',
-      pen: 'Pena', rect: 'Kotak', circle: 'Lingkaran', arrow: 'Panah',
-      text: 'Teks', note: 'Sticky Note', stamp: 'Stempel'
+      pen: 'Pena', rect: 'Kotak', cloud: 'Revision Cloud', circle: 'Lingkaran',
+      arrow: 'Panah', callout: 'Callout', text: 'Teks', note: 'Sticky Note', stamp: 'Stempel'
     };
+    let punchFilter = 'all';
+    const TOOL_CHEST_KEY = 'warannotate_tool_chest_v1';
+    const DEFAULT_CHEST = [
+      { name: 'Revisi Merah (Cloud)', tool: 'cloud', color: '#f43f5e', stroke: '2.5' },
+      { name: 'Callout Biru', tool: 'callout', color: '#38bdf8', stroke: '2.5' },
+      { name: 'Highlight Kuning', tool: 'highlight', color: '#facc15', stroke: '2.5' },
+      { name: 'Pena Hijau', tool: 'pen', color: '#22c55e', stroke: '2.5' }
+    ];
+    let toolChest = (() => {
+      try {
+        const s = localStorage.getItem(TOOL_CHEST_KEY);
+        if (s) return JSON.parse(s);
+      } catch {}
+      return DEFAULT_CHEST;
+    })();
+
+    function renderToolChest() {
+      const sel = document.getElementById('toolChestSelect');
+      if (!sel) return;
+      sel.innerHTML = '<option value="">Tool Chest...</option>';
+      toolChest.forEach((p, idx) => {
+        const opt = document.createElement('option');
+        opt.value = String(idx);
+        opt.textContent = p.name;
+        sel.appendChild(opt);
+      });
+    }
+    window.applyToolChest = (idxStr) => {
+      if (idxStr === '') return;
+      const p = toolChest[Number(idxStr)];
+      if (!p) return;
+      activeTool = p.tool;
+      activeColor = p.color;
+      document.getElementById('strokeSelect').value = p.stroke || '2.5';
+      document.querySelectorAll('#toolButtons .tool-btn').forEach(b => b.classList.toggle('active', b.dataset.tool === activeTool));
+      document.querySelectorAll('#colorPalette .color-dot').forEach(d => {
+        const bg = d.style.background;
+        d.classList.toggle('active', bg === p.color || d.dataset.hex === p.color);
+      });
+      document.getElementById('toolChestSelect').value = '';
+    };
+    window.saveToToolChest = () => {
+      const name = prompt('Nama preset Tool Chest:', `${TOOL_NAMES[activeTool] || activeTool}`);
+      if (!name || !name.trim()) return;
+      toolChest.push({
+        name: name.trim(),
+        tool: activeTool,
+        color: activeColor,
+        stroke: document.getElementById('strokeSelect').value
+      });
+      localStorage.setItem(TOOL_CHEST_KEY, JSON.stringify(toolChest));
+      renderToolChest();
+    };
+    renderToolChest();
 
     let docs = [];
     let currentFilter = 'all';
@@ -2210,8 +2278,8 @@
         let draftAnn = null;
         if (activeTool === 'pen' && penPts.length >= 1) {
           draftAnn = { type: 'pen', color: activeColor, strokeWidth: sw, x: 0, y: 0, width: 1, height: 1, points: penPts.length === 1 ? [penPts[0], penPts[0]] : penPts };
-        } else if (activeTool === 'arrow') {
-          draftAnn = { type: 'arrow', color: activeColor, strokeWidth: sw, x: start.x, y: start.y, x2: cur.x, y2: cur.y, width: Math.abs(cur.x - start.x), height: Math.abs(cur.y - start.y) };
+        } else if (activeTool === 'arrow' || activeTool === 'callout') {
+          draftAnn = { type: activeTool, color: activeColor, strokeWidth: sw, x: start.x, y: start.y, x2: cur.x, y2: cur.y, width: Math.abs(cur.x - start.x), height: Math.abs(cur.y - start.y), text: 'Catatan...' };
         } else {
           draftAnn = { type: activeTool, color: activeColor, strokeWidth: sw, x: Math.min(start.x, cur.x), y: Math.min(start.y, cur.y), width: Math.abs(cur.x - start.x), height: Math.abs(cur.y - start.y) };
         }
@@ -2248,6 +2316,13 @@
         } else if (activeTool === 'arrow') {
           if (Math.hypot(cur.x - start.x, cur.y - start.y) > 0.01) {
             selectedId = id; commit([...annotations, { id, page: pageNum, type: 'arrow', color: activeColor, strokeWidth: sw, x: start.x, y: start.y, x2: cur.x, y2: cur.y, width: Math.abs(cur.x - start.x), height: Math.abs(cur.y - start.y), author: 'Andi', createdAt: now, updatedAt: now }], `Tambah Panah (Hal. ${pageNum})`);
+          }
+        } else if (activeTool === 'callout') {
+          if (Math.hypot(cur.x - start.x, cur.y - start.y) > 0.01) {
+            const txt = prompt('Teks Callout:', 'Perlu revisi');
+            if (txt !== null) {
+              selectedId = id; commit([...annotations, { id, page: pageNum, type: 'callout', color: activeColor, strokeWidth: sw, x: start.x, y: start.y, x2: cur.x, y2: cur.y, width: Math.abs(cur.x - start.x), height: Math.abs(cur.y - start.y), text: txt.trim() || 'Callout', author: 'Andi', createdAt: now, updatedAt: now }], `Tambah Callout (Hal. ${pageNum})`);
+            }
           }
         } else {
           const x = Math.min(start.x, cur.x), y = Math.min(start.y, cur.y), width = Math.abs(cur.x - start.x), height = Math.abs(cur.y - start.y);
@@ -2383,6 +2458,22 @@
       if (a.type === 'underline') return `<line x1="${px}" y1="${py+ph}" x2="${px+pw}" y2="${py+ph}" stroke="${a.color}" stroke-width="${sw}"/>`;
       if (a.type === 'strikethrough') return `<line x1="${px}" y1="${py+ph/2}" x2="${px+pw}" y2="${py+ph/2}" stroke="${a.color}" stroke-width="${sw}"/>`;
       if (a.type === 'rect') return `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" fill="transparent" stroke="${a.color}" stroke-width="${sw}"/>`;
+      if (a.type === 'cloud') {
+        const ax = Math.max(2, Math.round(pw / (22 * scale))), ay = Math.max(2, Math.round(ph / (22 * scale)));
+        const dx = pw / ax, dy = ph / ay, bx = Math.min(dx * 0.45, 14 * scale), by = Math.min(dy * 0.45, 14 * scale);
+        let d = `M ${px.toFixed(1)} ${py.toFixed(1)} `;
+        for (let i = 0; i < ax; i++) { const x0 = px + i * dx; d += `C ${(x0+dx*0.25).toFixed(1)} ${(py-bx).toFixed(1)}, ${(x0+dx*0.75).toFixed(1)} ${(py-bx).toFixed(1)}, ${(x0+dx).toFixed(1)} ${py.toFixed(1)} `; }
+        for (let i = 0; i < ay; i++) { const y0 = py + i * dy; d += `C ${(px+pw+by).toFixed(1)} ${(y0+dy*0.25).toFixed(1)}, ${(px+pw+by).toFixed(1)} ${(y0+dy*0.75).toFixed(1)}, ${(px+pw).toFixed(1)} ${(y0+dy).toFixed(1)} `; }
+        for (let i = 0; i < ax; i++) { const x0 = px + pw - i * dx; d += `C ${(x0-dx*0.25).toFixed(1)} ${(py+ph+bx).toFixed(1)}, ${(x0-dx*0.75).toFixed(1)} ${(py+ph+bx).toFixed(1)}, ${(x0-dx).toFixed(1)} ${(py+ph).toFixed(1)} `; }
+        for (let i = 0; i < ay; i++) { const y0 = py + ph - i * dy; d += `C ${(px-by).toFixed(1)} ${(y0-dy*0.25).toFixed(1)}, ${(px-by).toFixed(1)} ${(y0-dy*0.75).toFixed(1)}, ${px.toFixed(1)} ${(y0-dy).toFixed(1)} `; }
+        return `<path d="${d}Z" fill="${a.color}" fill-opacity="0.06" stroke="${a.color}" stroke-width="${sw}"/>`;
+      }
+      if (a.type === 'callout') {
+        const bx = (a.x2 ?? a.x + 0.12) * w, by = (a.y2 ?? a.y - 0.08) * h;
+        const txt = a.text || 'Callout', fs = 12 * scale, bw = Math.max(84 * scale, txt.length * 7.2 * scale + 20 * scale), bh = 26 * scale;
+        const ang = Math.atan2(py - by, px - bx), hl = 10 * scale;
+        return `<line x1="${bx}" y1="${by}" x2="${px}" y2="${py}" stroke="${a.color}" stroke-width="${sw}"/><polygon points="${px},${py} ${px-hl*Math.cos(ang-Math.PI/6)},${py-hl*Math.sin(ang-Math.PI/6)} ${px-hl*Math.cos(ang+Math.PI/6)},${py-hl*Math.sin(ang+Math.PI/6)}" fill="${a.color}"/><rect x="${bx}" y="${by-bh/2}" width="${bw}" height="${bh}" rx="${5*scale}" fill="#0f172a" fill-opacity="0.92" stroke="${a.color}" stroke-width="${Math.max(1.5, sw*0.8)}"/><text x="${bx+10*scale}" y="${by+fs*0.35}" fill="${a.color}" font-size="${fs}" font-weight="700">${txt}</text>`;
+      }
       if (a.type === 'circle') return `<ellipse cx="${px+pw/2}" cy="${py+ph/2}" rx="${pw/2}" ry="${ph/2}" fill="transparent" stroke="${a.color}" stroke-width="${sw}"/>`;
       if (a.type === 'arrow') {
         const ex = (a.x2 ?? a.x + a.width) * w, ey = (a.y2 ?? a.y + a.height) * h, ang = Math.atan2(ey - py, ex - px), hl = 12 * scale;
@@ -2496,6 +2587,22 @@
       badge.textContent = annotations.length > 0 ? `Sudah Anotate (${annotations.length})` : 'Baru Masuk';
     }
 
+    window.setPunchFilter = (f, el) => {
+      punchFilter = f;
+      document.querySelectorAll('#annsPane .tab[data-pfilter]').forEach(t => t.classList.remove('active'));
+      if (el) el.classList.add('active');
+      renderSidebar();
+    };
+
+    window.toggleSelectedResolved = () => {
+      if (!selectedId) return;
+      const sel = annotations.find(a => a.id === selectedId);
+      if (!sel) return;
+      const nextState = !sel.resolved;
+      const next = annotations.map(a => a.id === selectedId ? { ...a, resolved: nextState, updatedAt: new Date().toISOString() } : a);
+      commit(next, `${nextState ? 'Resolved' : 'Reopen'} ${TOOL_NAMES[sel.type] || sel.type}`);
+    };
+
     function renderSidebar() {
       document.getElementById('annCount').textContent = annotations.length;
       const sel = annotations.find(a => a.id === selectedId);
@@ -2503,10 +2610,16 @@
       if (sel) {
         ed.classList.remove('hidden');
         document.getElementById('editorTitle').textContent = `${TOOL_NAMES[sel.type] || sel.type} (Hal. ${sel.page})`;
+        const rBtn = document.getElementById('resolveToggleBtn');
+        if (rBtn) {
+          rBtn.textContent = sel.resolved ? '✓ Resolved' : 'Open';
+          rBtn.style.borderColor = sel.resolved ? 'rgba(16,185,129,.5)' : 'rgba(245,158,11,.5)';
+          rBtn.style.color = sel.resolved ? '#6ee7b7' : '#fcd34d';
+        }
         const ta = document.getElementById('editorText');
-        ta.value = (sel.type === 'text' || sel.type === 'note') ? (sel.text || '') : (sel.comment || '');
+        ta.value = (sel.type === 'text' || sel.type === 'note' || sel.type === 'callout') ? (sel.text || '') : (sel.comment || '');
         ta.oninput = () => {
-          annotations = annotations.map(a => a.id === sel.id ? { ...a, ...(sel.type === 'text' || sel.type === 'note' ? { text: ta.value } : { comment: ta.value }), updatedAt: new Date().toISOString() } : a);
+          annotations = annotations.map(a => a.id === sel.id ? { ...a, ...(sel.type === 'text' || sel.type === 'note' || sel.type === 'callout' ? { text: ta.value } : { comment: ta.value }), updatedAt: new Date().toISOString() } : a);
           document.getElementById('dirtyBadge').classList.remove('hidden');
           renderOverlays();
           scheduleAutosave();
@@ -2515,10 +2628,18 @@
 
       const list = document.getElementById('annList');
       list.innerHTML = '';
-      annotations.forEach(a => {
+      const filteredAnns = annotations.filter(a => {
+        if (punchFilter === 'open') return !a.resolved;
+        if (punchFilter === 'resolved') return !!a.resolved;
+        return true;
+      });
+      filteredAnns.forEach(a => {
         const card = document.createElement('div');
         card.className = 'ann-card' + (a.id === selectedId ? ' selected' : '');
-        card.innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="font-weight:600;display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:${a.color};display:inline-block;"></span>${TOOL_NAMES[a.type] || a.type}</span><span style="color:#94a3b8;">Hal. ${a.page}</span></div><div style="color:#94a3b8;">${a.text || a.comment || a.stampLabel || '(Tanpa catatan)'}</div>`;
+        const pBadge = a.resolved
+          ? '<span style="font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(16,185,129,.15);color:#6ee7b7;border:1px solid rgba(16,185,129,.3);">Resolved</span>'
+          : '<span style="font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(245,158,11,.15);color:#fcd34d;border:1px solid rgba(245,158,11,.3);">Open</span>';
+        card.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><span style="font-weight:600;display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:${a.color};display:inline-block;"></span>${TOOL_NAMES[a.type] || a.type}</span><span style="display:flex;align-items:center;gap:6px;">${pBadge}<span style="color:#94a3b8;">Hal. ${a.page}</span></span></div><div style="color:#94a3b8;">${a.text || a.comment || a.stampLabel || '(Tanpa catatan)'}</div>`;
         card.onclick = () => { selectedId = a.id; renderOverlays(); renderSidebar(); };
         list.appendChild(card);
       });

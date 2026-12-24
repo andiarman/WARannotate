@@ -1,0 +1,39 @@
+{
+  "fileName": "KOORDINAT LAYAR_AKTUAL LAPANGAN_15-10-2026-Model.pdf",
+  "fileSha": "d3f7316cc6bcb3469207ff8541a794df36b53297",
+  "status": "sudah_anotate",
+  "updatedAt": "2026-12-24T09:00:45.751Z",
+  "updatedBy": "Andi",
+  "annotations": [
+    {
+      "id": "ann_1798102841818",
+      "page": 1,
+      "type": "highlight",
+      "color": "#facc15",
+      "strokeWidth": 2.5,
+      "opacity": 0.35,
+      "x": 0.42251252018074525,
+      "y": 0.16509003274887174,
+      "width": 0.06080765894076601,
+      "height": 0.045974426525766166,
+      "author": "Andi",
+      "createdAt": "2026-12-24T09:00:41.818Z",
+      "updatedAt": "2026-12-24T09:00:41.818Z"
+    },
+    {
+      "id": "ann_1798102843548",
+      "page": 1,
+      "type": "highlight",
+      "color": "#facc15",
+      "strokeWidth": 2.5,
+      "opacity": 0.35,
+      "x": 0.2400897463257126,
+      "y": 0.06717046550299119,
+      "width": 0.09458961758647563,
+      "height": 0.0776191820325619,
+      "author": "Andi",
+      "createdAt": "2026-12-24T09:00:43.548Z",
+      "updatedAt": "2026-12-24T09:00:43.548Z"
+    }
+  ]
+}

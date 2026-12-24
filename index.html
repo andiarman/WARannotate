@@ -175,7 +175,7 @@
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <button id="autosaveBtn" class="btn" onclick="toggleAutosave()" title="Aktifkan/nonaktifkan simpan otomatis ke GitHub" style="border-color:rgba(16,185,129,.4);color:#6ee7b7;">Autosave: ON</button>
         <span id="saveMsg" style="font-size:12px;color:#6ee7b7;"></span>
-        <button id="thumbToggleBtn" class="btn" onclick="toggleThumbSidebar()" title="Buka/tutup panel thumbnail halaman di kiri">Halaman</button>
+        <button id="thumbToggleBtn" class="btn btn-primary" onclick="toggleThumbSidebar()" title="Buka/tutup panel thumbnail halaman di kiri">Halaman</button>
         <button class="btn" onclick="toggleSidebar('pdf')" title="Buka/tutup panel anotasi (layar penuh untuk iPad/tablet)">Panel</button>
         <button class="btn" onclick="exportPdf()">Export PDF</button>
         <button class="btn btn-primary" onclick="saveAnnotations(true)">Simpan ke GitHub</button>
@@ -294,7 +294,7 @@
     </div>
 
     <div class="workspace">
-      <aside id="thumbSidebar" class="thumb-sidebar collapsed">
+      <aside id="thumbSidebar" class="thumb-sidebar">
         <div class="thumb-head">
           <span>Page thumbnails</span>
           <button class="thumb-close" onclick="toggleThumbSidebar()" title="Tutup thumbnail">&times;</button>
@@ -678,26 +678,33 @@
       if (!filtered.length) {
         return;
       }
+      const dashThumbCache = window.__dashThumbCache || (window.__dashThumbCache = new Map());
       filtered.forEach(item => {
         const card = document.createElement('div');
         card.className = 'gallery-card';
+        const cacheKey = `${item.path}:${item.sha || item.size}`;
+        const cached = dashThumbCache.get(cacheKey);
         const statusBadge = item.status === 'sudah_anotate'
-          ? `<span class="badge badge-done" style="position:absolute;top:10px;right:10px;backdrop-filter:blur(8px);">Sudah Anotate (${item.annotationCount})</span>`
-          : `<span class="badge badge-new" style="position:absolute;top:10px;right:10px;backdrop-filter:blur(8px);">Baru Masuk</span>`;
-        const typePill = `<span class="badge" style="position:absolute;top:10px;left:10px;background:rgba(148,163,184,.18);color:var(--glyph);border:1px solid rgba(148,163,184,.3);backdrop-filter:blur(8px);">PDF</span>`;
+          ? `<span class="badge badge-done" style="position:absolute;top:10px;right:10px;z-index:2;backdrop-filter:blur(8px);">Sudah Anotate (${item.annotationCount})</span>`
+          : `<span class="badge badge-new" style="position:absolute;top:10px;right:10px;z-index:2;backdrop-filter:blur(8px);">Baru Masuk</span>`;
+        const typePill = `<span class="badge" style="position:absolute;top:10px;left:10px;z-index:2;background:rgba(15,23,42,.72);color:#e2e8f0;border:1px solid rgba(148,163,184,.35);backdrop-filter:blur(8px);">PDF</span>`;
         const previewSvg = `<svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#969696" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`;
         const sizeLabel = item.size > 1048576 ? `${(item.size / 1048576).toFixed(2)} MB` : `${(item.size / 1024).toFixed(1)} KB`;
+        const initialThumb = cached
+          ? `<img src="${cached.dataUrl}" alt="${item.name}" style="width:100%;height:100%;object-fit:cover;object-position:top;background:#fff;" />`
+          : previewSvg;
+        const initialMeta = cached ? `${cached.numPages} lembar &bull; ${sizeLabel}` : `Memuat... &bull; ${sizeLabel}`;
 
         card.innerHTML = `
           <div class="gallery-thumb">
             ${typePill}
             ${statusBadge}
-            ${previewSvg}
+            <div class="dash-thumb-slot" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;">${initialThumb}</div>
           </div>
           <div class="gallery-meta">
             <div class="gallery-title" title="${item.name}">${item.name}</div>
             <div class="gallery-sub">
-              <span>${sizeLabel}</span>
+              <span class="dash-meta-txt">${initialMeta}</span>
               <button class="btn btn-danger" style="padding:3px 9px;font-size:11px;">Hapus</button>
             </div>
           </div>
@@ -705,6 +712,37 @@
         card.onclick = () => openPdf(item);
         card.querySelector('button').onclick = (e) => { e.stopPropagation(); deletePdf(item); };
         listEl.appendChild(card);
+
+        if (!cached) {
+          const slot = card.querySelector('.dash-thumb-slot');
+          const metaEl = card.querySelector('.dash-meta-txt');
+          (async () => {
+            try {
+              const res = await fetch(`${API_BASE}/raw?path=${encodeURIComponent(item.path)}`);
+              if (!res.ok) return;
+              const bytes = new Uint8Array(await res.arrayBuffer());
+              const doc = await pdfjsLib.getDocument({ data: bytes }).promise;
+              const numPages = doc.numPages;
+              const page = await doc.getPage(1);
+              const vp = page.getViewport({ scale: 0.35 });
+              const c = document.createElement('canvas');
+              c.width = Math.max(1, Math.floor(vp.width));
+              c.height = Math.max(1, Math.floor(vp.height));
+              await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+              const dataUrl = c.toDataURL('image/jpeg', 0.78);
+              await doc.destroy();
+              dashThumbCache.set(cacheKey, { dataUrl, numPages });
+              if (slot && slot.isConnected) {
+                slot.innerHTML = `<img src="${dataUrl}" alt="${item.name}" style="width:100%;height:100%;object-fit:cover;object-position:top;background:#fff;" />`;
+              }
+              if (metaEl && metaEl.isConnected) {
+                metaEl.innerHTML = `${numPages} lembar &bull; ${sizeLabel}`;
+              }
+            } catch (_) {
+              if (metaEl && metaEl.isConnected) metaEl.textContent = sizeLabel;
+            }
+          })();
+        }
       });
     };
 

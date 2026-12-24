@@ -652,7 +652,9 @@
         if (draftG) draftG.remove();
         const now = new Date().toISOString(), sw = parseFloat(document.getElementById('strokeSelect').value), id = 'ann_' + Date.now();
         if (activeTool === 'pen' && penPts.length >= 2) {
-          selectedId = id; commit([...annotations, { id, page: pageNum, type: 'pen', color: activeColor, strokeWidth: sw, x: 0, y: 0, width: 1, height: 1, points: penPts, author: 'Andi', createdAt: now, updatedAt: now }], `Tambah Pena (Hal. ${pageNum})`);
+          const xs = penPts.map(p => p.x), ys = penPts.map(p => p.y);
+          const minX = Math.min(...xs), minY = Math.min(...ys), maxX = Math.max(...xs), maxY = Math.max(...ys);
+          selectedId = id; commit([...annotations, { id, page: pageNum, type: 'pen', color: activeColor, strokeWidth: sw, x: minX, y: minY, width: Math.max(0.01, maxX - minX), height: Math.max(0.01, maxY - minY), points: penPts, author: 'Andi', createdAt: now, updatedAt: now }], `Tambah Pena (Hal. ${pageNum})`);
         } else if (activeTool === 'arrow') {
           if (Math.hypot(cur.x - start.x, cur.y - start.y) > 0.01) {
             selectedId = id; commit([...annotations, { id, page: pageNum, type: 'arrow', color: activeColor, strokeWidth: sw, x: start.x, y: start.y, x2: cur.x, y2: cur.y, width: Math.abs(cur.x - start.x), height: Math.abs(cur.y - start.y), author: 'Andi', createdAt: now, updatedAt: now }], `Tambah Panah (Hal. ${pageNum})`);
@@ -667,27 +669,146 @@
       };
     }
 
+    function getAnnBounds(a, w, h) {
+      if (a.type === 'pen' && a.points?.length) {
+        const xs = a.points.map(p => p.x), ys = a.points.map(p => p.y);
+        const minX = Math.min(...xs), minY = Math.min(...ys), maxX = Math.max(...xs), maxY = Math.max(...ys);
+        return { x: minX, y: minY, width: Math.max(0.01, maxX - minX), height: Math.max(0.01, maxY - minY) };
+      }
+      if (a.type === 'arrow') {
+        const x2 = a.x2 ?? (a.x + a.width), y2 = a.y2 ?? (a.y + a.height);
+        const minX = Math.min(a.x, x2), minY = Math.min(a.y, y2), maxX = Math.max(a.x, x2), maxY = Math.max(a.y, y2);
+        return { x: minX, y: minY, width: Math.max(0.015, maxX - minX), height: Math.max(0.015, maxY - minY) };
+      }
+      if (a.type === 'stamp') {
+        const lbl = a.stampLabel || 'APPROVED';
+        const rw = Math.max(a.width || 0.16, (lbl.length * 10 + 22) * scale / (w || 600));
+        const rh = Math.max(a.height || 0.035, (28 * scale) / (h || 850));
+        return { x: a.x, y: a.y, width: rw, height: rh };
+      }
+      if (a.type === 'note') {
+        const nw = (26 * scale) / (w || 600), nh = (26 * scale) / (h || 850);
+        return { x: a.x, y: a.y, width: nw, height: nh };
+      }
+      if (a.type === 'text') {
+        const fs = (a.fontSize || 14) * scale;
+        const tw = Math.max(a.width || 0.12, ((a.text?.length || 4) * fs * 0.62) / (w || 600));
+        const th = Math.max(a.height || 0.03, (fs * 1.4) / (h || 850));
+        return { x: a.x, y: a.y, width: tw, height: th };
+      }
+      return { x: a.x, y: a.y, width: Math.max(0.01, a.width), height: Math.max(0.01, a.height) };
+    }
+
+    function startEditDrag(mode, handle, annId, svg, startEvent) {
+      startEvent.stopPropagation();
+      startEvent.preventDefault();
+      const orig = annotations.find(a => a.id === annId);
+      if (!orig) return;
+      const origClone = JSON.parse(JSON.stringify(orig));
+      const rect = svg.getBoundingClientRect();
+      const w = rect.width, h = rect.height;
+      const origB = getAnnBounds(origClone, w, h);
+      const sx = (startEvent.clientX - rect.left) / w;
+      const sy = (startEvent.clientY - rect.top) / h;
+      let moved = false;
+
+      const onMove = (ev) => {
+        const cx = Math.max(0, Math.min(1, (ev.clientX - rect.left) / w));
+        const cy = Math.max(0, Math.min(1, (ev.clientY - rect.top) / h));
+        const dx = cx - sx, dy = cy - sy;
+        if (Math.hypot(dx, dy) > 0.002) moved = true;
+
+        annotations = annotations.map(a => {
+          if (a.id !== annId) return a;
+          const updated = JSON.parse(JSON.stringify(origClone));
+          updated.updatedAt = new Date().toISOString();
+
+          if (mode === 'move') {
+            updated.x = Math.max(0, Math.min(1 - origB.width, origClone.x + dx));
+            updated.y = Math.max(0, Math.min(1 - origB.height, origClone.y + dy));
+            const actualDx = updated.x - origClone.x;
+            const actualDy = updated.y - origClone.y;
+            if (updated.type === 'arrow') {
+              updated.x2 = (origClone.x2 ?? origClone.x + origClone.width) + actualDx;
+              updated.y2 = (origClone.y2 ?? origClone.y + origClone.height) + actualDy;
+            }
+            if (updated.type === 'pen' && updated.points) {
+              updated.points = origClone.points.map(p => ({ x: p.x + actualDx, y: p.y + actualDy }));
+            }
+          } else if (mode === 'resize') {
+            let nx = origB.x, ny = origB.y, nw = origB.width, nh = origB.height;
+            if (handle.includes('e')) nw = Math.max(0.015, origB.width + dx);
+            if (handle.includes('s')) nh = Math.max(0.012, origB.height + dy);
+            if (handle.includes('w')) {
+              const newX = Math.min(origB.x + origB.width - 0.015, origB.x + dx);
+              nw = origB.x + origB.width - newX;
+              nx = newX;
+            }
+            if (handle.includes('n')) {
+              const newY = Math.min(origB.y + origB.height - 0.012, origB.y + dy);
+              nh = origB.y + origB.height - newY;
+              ny = newY;
+            }
+
+            if (updated.type === 'pen' && origClone.points?.length) {
+              updated.points = origClone.points.map(p => ({
+                x: nx + ((p.x - origB.x) / origB.width) * nw,
+                y: ny + ((p.y - origB.y) / origB.height) * nh
+              }));
+            } else if (updated.type === 'arrow') {
+              const ox1 = origClone.x, oy1 = origClone.y;
+              const ox2 = origClone.x2 ?? (origClone.x + origClone.width);
+              const oy2 = origClone.y2 ?? (origClone.y + origClone.height);
+              updated.x = nx + ((ox1 - origB.x) / origB.width) * nw;
+              updated.y = ny + ((oy1 - origB.y) / origB.height) * nh;
+              updated.x2 = nx + ((ox2 - origB.x) / origB.width) * nw;
+              updated.y2 = ny + ((oy2 - origB.y) / origB.height) * nh;
+            } else if (updated.type === 'text') {
+              const ratio = nh / origB.height;
+              updated.fontSize = Math.max(8, Math.min(72, (origClone.fontSize || 14) * ratio));
+            }
+            updated.x = nx; updated.y = ny; updated.width = nw; updated.height = nh;
+          }
+          return updated;
+        });
+
+        renderOverlays();
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        if (moved) {
+          commit(JSON.parse(JSON.stringify(annotations)), `${mode === 'move' ? 'Geser' : 'Ubah ukuran'} ${TOOL_NAMES[origClone.type] || origClone.type}`);
+        }
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    }
+
     function buildSvgMarkup(a, w, h) {
       const px = a.x * w, py = a.y * h, pw = a.width * w, ph = a.height * h, sw = (a.strokeWidth || 2) * scale;
       if (a.type === 'highlight') return `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" fill="${a.color}" fill-opacity="0.35" rx="2"/>`;
       if (a.type === 'underline') return `<line x1="${px}" y1="${py+ph}" x2="${px+pw}" y2="${py+ph}" stroke="${a.color}" stroke-width="${sw}"/>`;
       if (a.type === 'strikethrough') return `<line x1="${px}" y1="${py+ph/2}" x2="${px+pw}" y2="${py+ph/2}" stroke="${a.color}" stroke-width="${sw}"/>`;
-      if (a.type === 'rect') return `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" fill="none" stroke="${a.color}" stroke-width="${sw}"/>`;
-      if (a.type === 'circle') return `<ellipse cx="${px+pw/2}" cy="${py+ph/2}" rx="${pw/2}" ry="${ph/2}" fill="none" stroke="${a.color}" stroke-width="${sw}"/>`;
+      if (a.type === 'rect') return `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" fill="transparent" stroke="${a.color}" stroke-width="${sw}"/>`;
+      if (a.type === 'circle') return `<ellipse cx="${px+pw/2}" cy="${py+ph/2}" rx="${pw/2}" ry="${ph/2}" fill="transparent" stroke="${a.color}" stroke-width="${sw}"/>`;
       if (a.type === 'arrow') {
         const ex = (a.x2 ?? a.x + a.width) * w, ey = (a.y2 ?? a.y + a.height) * h, ang = Math.atan2(ey - py, ex - px), hl = 12 * scale;
         return `<line x1="${px}" y1="${py}" x2="${ex}" y2="${ey}" stroke="${a.color}" stroke-width="${sw}"/><polygon points="${ex},${ey} ${ex-hl*Math.cos(ang-Math.PI/6)},${ey-hl*Math.sin(ang-Math.PI/6)} ${ex-hl*Math.cos(ang+Math.PI/6)},${ey-hl*Math.sin(ang+Math.PI/6)}" fill="${a.color}"/>`;
       }
       if (a.type === 'pen' && a.points?.length) {
-        return `<path d="${a.points.map((pt, i) => `${i===0?'M':'L'} ${pt.x*w} ${pt.y*h}`).join(' ')}" fill="none" stroke="${a.color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`;
+        return `<path d="${a.points.map((pt, i) => `${i===0?'M':'L'} ${pt.x*w} ${pt.y*h}`).join(' ')}" fill="none" stroke="${a.color}" stroke-width="${Math.max(sw, 2)}" stroke-linecap="round" stroke-linejoin="round"/>`;
       }
       if (a.type === 'text') {
         const fs = (a.fontSize || 14) * scale;
         return `<text x="${px}" y="${py+fs}" fill="${a.color}" font-size="${fs}" font-weight="600">${a.text || ''}</text>`;
       }
       if (a.type === 'stamp') {
-        const lbl = a.stampLabel || 'APPROVED', rw = Math.max(96, lbl.length * 10 + 22) * scale, rh = 28 * scale;
-        return `<rect x="${px}" y="${py}" width="${rw}" height="${rh}" fill="${a.color}" fill-opacity="0.14" stroke="${a.color}" stroke-width="${2*scale}" rx="${4*scale}"/><text x="${px+rw/2}" y="${py+rh/2+4*scale}" text-anchor="middle" fill="${a.color}" font-size="${12*scale}" font-weight="800">${lbl}</text>`;
+        const lbl = a.stampLabel || 'APPROVED', rw = Math.max(pw, (lbl.length * 10 + 22) * scale), rh = Math.max(ph, 28 * scale);
+        const fs = Math.max(10, Math.min(28, rh * 0.44));
+        return `<rect x="${px}" y="${py}" width="${rw}" height="${rh}" fill="${a.color}" fill-opacity="0.14" stroke="${a.color}" stroke-width="${2*scale}" rx="${4*scale}"/><text x="${px+rw/2}" y="${py+rh/2+fs*0.35}" text-anchor="middle" fill="${a.color}" font-size="${fs}" font-weight="800">${lbl}</text>`;
       }
       if (a.type === 'note') {
         const r = 12 * scale;
@@ -701,11 +822,70 @@
         const p = Number(wrap.dataset.page), svg = wrap.querySelector('svg'), w = wrap.clientWidth, h = wrap.clientHeight;
         svg.innerHTML = '';
         annotations.filter(a => a.page === p).forEach(a => {
+          const isSel = a.id === selectedId;
           const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-          g.style.cursor = 'pointer';
-          g.onclick = (e) => { e.stopPropagation(); selectedId = a.id; renderOverlays(); renderSidebar(); };
+          g.style.cursor = activeTool === 'select' ? 'move' : 'pointer';
           g.innerHTML = buildSvgMarkup(a, w, h);
+
+          // Invisible hit area for easy dragging even on thin lines/pen strokes
+          const b = getAnnBounds(a, w, h);
+          const hit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+          hit.setAttribute('x', b.x * w - 4);
+          hit.setAttribute('y', b.y * h - 4);
+          hit.setAttribute('width', b.width * w + 8);
+          hit.setAttribute('height', b.height * h + 8);
+          hit.setAttribute('fill', 'transparent');
+          g.appendChild(hit);
+
+          g.onpointerdown = (e) => {
+            if (activeTool !== 'select' && !isSel) return;
+            e.stopPropagation();
+            selectedId = a.id;
+            renderSidebar();
+            startEditDrag('move', null, a.id, svg, e);
+          };
+          g.onclick = (e) => {
+            e.stopPropagation();
+            selectedId = a.id;
+            renderOverlays();
+            renderSidebar();
+          };
           svg.appendChild(g);
+
+          // Render selection outline + 4 corner resize handles
+          if (isSel) {
+            const bx = b.x * w - 4, by = b.y * h - 4, bw = b.width * w + 8, bh = b.height * h + 8;
+            const box = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+            box.setAttribute('x', bx); box.setAttribute('y', by);
+            box.setAttribute('width', bw); box.setAttribute('height', bh);
+            box.setAttribute('fill', 'none');
+            box.setAttribute('stroke', '#6366f1');
+            box.setAttribute('stroke-width', '1.5');
+            box.setAttribute('stroke-dasharray', '4 3');
+            box.style.pointerEvents = 'none';
+            svg.appendChild(box);
+
+            if (a.type !== 'note') {
+              const corners = [
+                { id: 'nw', cx: bx, cy: by, cur: 'nwse-resize' },
+                { id: 'ne', cx: bx + bw, cy: by, cur: 'nesw-resize' },
+                { id: 'sw', cx: bx, cy: by + bh, cur: 'nesw-resize' },
+                { id: 'se', cx: bx + bw, cy: by + bh, cur: 'nwse-resize' }
+              ];
+              corners.forEach(c => {
+                const hEl = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+                hEl.setAttribute('x', c.cx - 5); hEl.setAttribute('y', c.cy - 5);
+                hEl.setAttribute('width', 10); hEl.setAttribute('height', 10);
+                hEl.setAttribute('rx', 2);
+                hEl.setAttribute('fill', '#ffffff');
+                hEl.setAttribute('stroke', '#4f46e5');
+                hEl.setAttribute('stroke-width', '2');
+                hEl.style.cursor = c.cur;
+                hEl.onpointerdown = (ev) => startEditDrag('resize', c.id, a.id, svg, ev);
+                svg.appendChild(hEl);
+              });
+            }
+          }
         });
       });
 

@@ -615,11 +615,41 @@
         svg.setPointerCapture(e.pointerId);
         drawing = true; start = pt; cur = pt;
         if (activeTool === 'pen') penPts = [pt];
+        updateDraft();
       };
 
-      svg.onpointermove = (e) => { if (!drawing) return; cur = norm(e); if (activeTool === 'pen') penPts.push(cur); };
+      function updateDraft() {
+        let draftG = svg.querySelector('g[data-draft="1"]');
+        if (!draftG) {
+          draftG = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+          draftG.setAttribute('data-draft', '1');
+          draftG.style.pointerEvents = 'none';
+          svg.appendChild(draftG);
+        }
+        const w = svg.clientWidth, h = svg.clientHeight;
+        const sw = parseFloat(document.getElementById('strokeSelect').value);
+        let draftAnn = null;
+        if (activeTool === 'pen' && penPts.length >= 1) {
+          draftAnn = { type: 'pen', color: activeColor, strokeWidth: sw, x: 0, y: 0, width: 1, height: 1, points: penPts.length === 1 ? [penPts[0], penPts[0]] : penPts };
+        } else if (activeTool === 'arrow') {
+          draftAnn = { type: 'arrow', color: activeColor, strokeWidth: sw, x: start.x, y: start.y, x2: cur.x, y2: cur.y, width: Math.abs(cur.x - start.x), height: Math.abs(cur.y - start.y) };
+        } else {
+          draftAnn = { type: activeTool, color: activeColor, strokeWidth: sw, x: Math.min(start.x, cur.x), y: Math.min(start.y, cur.y), width: Math.abs(cur.x - start.x), height: Math.abs(cur.y - start.y) };
+        }
+        draftG.innerHTML = buildSvgMarkup(draftAnn, w, h);
+      }
+
+      svg.onpointermove = (e) => {
+        if (!drawing) return;
+        cur = norm(e);
+        if (activeTool === 'pen') penPts.push(cur);
+        updateDraft();
+      };
+
       svg.onpointerup = () => {
         if (!drawing) return; drawing = false;
+        const draftG = svg.querySelector('g[data-draft="1"]');
+        if (draftG) draftG.remove();
         const now = new Date().toISOString(), sw = parseFloat(document.getElementById('strokeSelect').value), id = 'ann_' + Date.now();
         if (activeTool === 'pen' && penPts.length >= 2) {
           selectedId = id; commit([...annotations, { id, page: pageNum, type: 'pen', color: activeColor, strokeWidth: sw, x: 0, y: 0, width: 1, height: 1, points: penPts, author: 'Andi', createdAt: now, updatedAt: now }], `Tambah Pena (Hal. ${pageNum})`);
@@ -629,11 +659,41 @@
           }
         } else {
           const x = Math.min(start.x, cur.x), y = Math.min(start.y, cur.y), width = Math.abs(cur.x - start.x), height = Math.abs(cur.y - start.y);
-          if (width > 0.008 && height > 0.005) {
-            selectedId = id; commit([...annotations, { id, page: pageNum, type: activeTool, color: activeColor, strokeWidth: sw, opacity: activeTool === 'highlight' ? 0.35 : 0.95, x, y, width, height, author: 'Andi', createdAt: now, updatedAt: now }], `Tambah ${TOOL_NAMES[activeTool] || activeTool} (Hal. ${pageNum})`);
+          const isLineTool = activeTool === 'underline' || activeTool === 'strikethrough';
+          if (width > 0.008 && (isLineTool || height > 0.005)) {
+            selectedId = id; commit([...annotations, { id, page: pageNum, type: activeTool, color: activeColor, strokeWidth: sw, opacity: activeTool === 'highlight' ? 0.35 : 0.95, x, y, width, height: isLineTool ? Math.max(height, 0.012) : height, author: 'Andi', createdAt: now, updatedAt: now }], `Tambah ${TOOL_NAMES[activeTool] || activeTool} (Hal. ${pageNum})`);
           }
         }
       };
+    }
+
+    function buildSvgMarkup(a, w, h) {
+      const px = a.x * w, py = a.y * h, pw = a.width * w, ph = a.height * h, sw = (a.strokeWidth || 2) * scale;
+      if (a.type === 'highlight') return `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" fill="${a.color}" fill-opacity="0.35" rx="2"/>`;
+      if (a.type === 'underline') return `<line x1="${px}" y1="${py+ph}" x2="${px+pw}" y2="${py+ph}" stroke="${a.color}" stroke-width="${sw}"/>`;
+      if (a.type === 'strikethrough') return `<line x1="${px}" y1="${py+ph/2}" x2="${px+pw}" y2="${py+ph/2}" stroke="${a.color}" stroke-width="${sw}"/>`;
+      if (a.type === 'rect') return `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" fill="none" stroke="${a.color}" stroke-width="${sw}"/>`;
+      if (a.type === 'circle') return `<ellipse cx="${px+pw/2}" cy="${py+ph/2}" rx="${pw/2}" ry="${ph/2}" fill="none" stroke="${a.color}" stroke-width="${sw}"/>`;
+      if (a.type === 'arrow') {
+        const ex = (a.x2 ?? a.x + a.width) * w, ey = (a.y2 ?? a.y + a.height) * h, ang = Math.atan2(ey - py, ex - px), hl = 12 * scale;
+        return `<line x1="${px}" y1="${py}" x2="${ex}" y2="${ey}" stroke="${a.color}" stroke-width="${sw}"/><polygon points="${ex},${ey} ${ex-hl*Math.cos(ang-Math.PI/6)},${ey-hl*Math.sin(ang-Math.PI/6)} ${ex-hl*Math.cos(ang+Math.PI/6)},${ey-hl*Math.sin(ang+Math.PI/6)}" fill="${a.color}"/>`;
+      }
+      if (a.type === 'pen' && a.points?.length) {
+        return `<path d="${a.points.map((pt, i) => `${i===0?'M':'L'} ${pt.x*w} ${pt.y*h}`).join(' ')}" fill="none" stroke="${a.color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`;
+      }
+      if (a.type === 'text') {
+        const fs = (a.fontSize || 14) * scale;
+        return `<text x="${px}" y="${py+fs}" fill="${a.color}" font-size="${fs}" font-weight="600">${a.text || ''}</text>`;
+      }
+      if (a.type === 'stamp') {
+        const lbl = a.stampLabel || 'APPROVED', rw = Math.max(96, lbl.length * 10 + 22) * scale, rh = 28 * scale;
+        return `<rect x="${px}" y="${py}" width="${rw}" height="${rh}" fill="${a.color}" fill-opacity="0.14" stroke="${a.color}" stroke-width="${2*scale}" rx="${4*scale}"/><text x="${px+rw/2}" y="${py+rh/2+4*scale}" text-anchor="middle" fill="${a.color}" font-size="${12*scale}" font-weight="800">${lbl}</text>`;
+      }
+      if (a.type === 'note') {
+        const r = 12 * scale;
+        return `<circle cx="${px+r}" cy="${py+r}" r="${r}" fill="${a.color}" stroke="#0f172a" stroke-width="${1.5*scale}"/><text x="${px+r}" y="${py+r+4*scale}" text-anchor="middle" fill="#0f172a" font-size="${11*scale}" font-weight="800">N</text>`;
+      }
+      return '';
     }
 
     function renderOverlays() {
@@ -644,27 +704,7 @@
           const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
           g.style.cursor = 'pointer';
           g.onclick = (e) => { e.stopPropagation(); selectedId = a.id; renderOverlays(); renderSidebar(); };
-          const px = a.x * w, py = a.y * h, pw = a.width * w, ph = a.height * h, sw = (a.strokeWidth || 2) * scale;
-          if (a.type === 'highlight') g.innerHTML = `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" fill="${a.color}" fill-opacity="0.35" rx="2"/>`;
-          else if (a.type === 'underline') g.innerHTML = `<line x1="${px}" y1="${py+ph}" x2="${px+pw}" y2="${py+ph}" stroke="${a.color}" stroke-width="${sw}"/>`;
-          else if (a.type === 'strikethrough') g.innerHTML = `<line x1="${px}" y1="${py+ph/2}" x2="${px+pw}" y2="${py+ph/2}" stroke="${a.color}" stroke-width="${sw}"/>`;
-          else if (a.type === 'rect') g.innerHTML = `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" fill="none" stroke="${a.color}" stroke-width="${sw}"/>`;
-          else if (a.type === 'circle') g.innerHTML = `<ellipse cx="${px+pw/2}" cy="${py+ph/2}" rx="${pw/2}" ry="${ph/2}" fill="none" stroke="${a.color}" stroke-width="${sw}"/>`;
-          else if (a.type === 'arrow') {
-            const ex = (a.x2 ?? a.x + a.width) * w, ey = (a.y2 ?? a.y + a.height) * h, ang = Math.atan2(ey - py, ex - px), hl = 12 * scale;
-            g.innerHTML = `<line x1="${px}" y1="${py}" x2="${ex}" y2="${ey}" stroke="${a.color}" stroke-width="${sw}"/><polygon points="${ex},${ey} ${ex-hl*Math.cos(ang-Math.PI/6)},${ey-hl*Math.sin(ang-Math.PI/6)} ${ex-hl*Math.cos(ang+Math.PI/6)},${ey-hl*Math.sin(ang+Math.PI/6)}" fill="${a.color}"/>`;
-          } else if (a.type === 'pen' && a.points?.length) {
-            g.innerHTML = `<path d="${a.points.map((pt, i) => `${i===0?'M':'L'} ${pt.x*w} ${pt.y*h}`).join(' ')}" fill="none" stroke="${a.color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`;
-          } else if (a.type === 'text') {
-            const fs = (a.fontSize || 14) * scale;
-            g.innerHTML = `<text x="${px}" y="${py+fs}" fill="${a.color}" font-size="${fs}" font-weight="600">${a.text || ''}</text>`;
-          } else if (a.type === 'stamp') {
-            const lbl = a.stampLabel || 'APPROVED', rw = Math.max(96, lbl.length * 10 + 22) * scale, rh = 28 * scale;
-            g.innerHTML = `<rect x="${px}" y="${py}" width="${rw}" height="${rh}" fill="${a.color}" fill-opacity="0.14" stroke="${a.color}" stroke-width="${2*scale}" rx="${4*scale}"/><text x="${px+rw/2}" y="${py+rh/2+4*scale}" text-anchor="middle" fill="${a.color}" font-size="${12*scale}" font-weight="800">${lbl}</text>`;
-          } else if (a.type === 'note') {
-            const r = 12 * scale;
-            g.innerHTML = `<circle cx="${px+r}" cy="${py+r}" r="${r}" fill="${a.color}" stroke="#0f172a" stroke-width="${1.5*scale}"/><text x="${px+r}" y="${py+r+4*scale}" text-anchor="middle" fill="#0f172a" font-size="${11*scale}" font-weight="800">N</text>`;
-          }
+          g.innerHTML = buildSvgMarkup(a, w, h);
           svg.appendChild(g);
         });
       });

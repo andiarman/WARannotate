@@ -493,10 +493,22 @@
 
     window.togglePalmReject = () => {
       window.__palmReject = !window.__palmReject;
+      window.__palmManualOff = !window.__palmReject;
       const btn = document.getElementById('palmBtn');
       btn.textContent = window.__palmReject ? 'Palm Reject: ON' : 'Palm Reject: OFF';
       btn.classList.toggle('active', window.__palmReject);
     };
+
+    function autoEnablePalmReject() {
+      if (!window.__palmReject && !window.__palmManualOff) {
+        window.__palmReject = true;
+        const btn = document.getElementById('palmBtn');
+        if (btn) {
+          btn.textContent = 'Palm Reject: AUTO (Pen)';
+          btn.classList.add('active');
+        }
+      }
+    }
 
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
@@ -617,6 +629,7 @@
 
       svg.onpointerdown = (e) => {
         if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (e.pointerType === 'pen') autoEnablePalmReject();
         if (window.__palmReject && e.pointerType === 'touch') return;
         if (activeTool === 'select') { if (e.target === svg) { selectedId = null; renderOverlays(); renderSidebar(); } return; }
         e.preventDefault();

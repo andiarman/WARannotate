@@ -2,7 +2,7 @@
   "fileName": "KOORDINAT LAYAR_AKTUAL LAPANGAN_15-10-2026-Model.pdf",
   "fileSha": "d3f7316cc6bcb3469207ff8541a794df36b53297",
   "status": "sudah_anotate",
-  "updatedAt": "2026-12-24T09:14:51.340Z",
+  "updatedAt": "2026-12-24T09:14:56.624Z",
   "updatedBy": "Andi",
   "annotations": [
     {
@@ -1279,6 +1279,36 @@
       "author": "Andi",
       "createdAt": "2026-12-24T09:14:49.123Z",
       "updatedAt": "2026-12-24T09:14:49.123Z"
+    },
+    {
+      "id": "ann_1798103693293",
+      "page": 1,
+      "type": "strikethrough",
+      "color": "#facc15",
+      "strokeWidth": 2.5,
+      "opacity": 0.95,
+      "x": 0.3739829890235303,
+      "y": 0.4396434255451039,
+      "width": 0.024258328616760694,
+      "height": 0.1463459261518682,
+      "author": "Andi",
+      "createdAt": "2026-12-24T09:14:53.293Z",
+      "updatedAt": "2026-12-24T09:14:53.293Z"
+    },
+    {
+      "id": "ann_1798103694412",
+      "page": 1,
+      "type": "strikethrough",
+      "color": "#facc15",
+      "strokeWidth": 2.5,
+      "opacity": 0.95,
+      "x": 0.28665287262470307,
+      "y": 0.34246065666653547,
+      "width": 0.19891853241909146,
+      "height": 0.13262587898824518,
+      "author": "Andi",
+      "createdAt": "2026-12-24T09:14:54.412Z",
+      "updatedAt": "2026-12-24T09:14:54.412Z"
     }
   ]
 }

@@ -57,11 +57,21 @@
     .banner-err { background: rgba(255,69,58,.12); border: 1px solid rgba(255,69,58,.35); color: #ff6961; }
 
     #annotatorView { display: flex; flex-direction: column; height: 100vh; }
-    .toolbar { background: var(--bar); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid var(--border); min-height: 44px; padding: 6px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-    .tool-group { display: flex; align-items: center; gap: 4px; }
-    .tool-btn { min-height: 36px; padding: 6px 12px; border-radius: 999px; border: none; background: transparent; color: var(--glyph); font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: .12s; }
+    .toolbar { background: var(--bar); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid var(--border); min-height: 52px; padding: 6px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .tool-group { display: flex; align-items: center; gap: 6px; }
+    .tool-cluster { display: flex; align-items: center; gap: 2px; padding: 3px 6px; border-radius: 12px; background: rgba(128,128,128,.08); border: 1px solid var(--border); }
+    .cluster-lbl { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 0 5px 0 3px; border-right: 1px solid var(--border); margin-right: 2px; user-select: none; }
+    .tool-btn { min-height: 32px; padding: 5px 9px; border-radius: 8px; border: none; background: transparent; color: var(--glyph); font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: .12s; display: inline-flex; align-items: center; gap: 5px; }
+    .tool-btn svg { width: 15px; height: 15px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
     .tool-btn:hover { background: rgba(128,128,128,.16); color: var(--text); }
     .tool-btn.active { background: var(--accent); color: #fff; }
+    .bottom-bar { background: var(--bar); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-top: 1px solid var(--border); min-height: 40px; padding: 4px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--glyph); z-index: 45; flex-wrap: wrap; }
+    .bottom-group { display: flex; align-items: center; gap: 6px; }
+    .page-nav-btn { min-width: 28px; height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--disc); color: var(--text); font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+    .page-nav-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+    .page-nav-btn:disabled { opacity: .4; cursor: not-allowed; }
+    .page-nav-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .page-select { background: var(--disc); border: 1px solid var(--border); color: var(--text); border-radius: 7px; padding: 4px 8px; font-size: 12px; font-weight: 600; outline: none; }
     .color-dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(150,150,150,.55); cursor: pointer; transition: transform .12s; }
     .color-dot.active { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); transform: scale(1.15); }
     .workspace { position: relative; display: flex; flex: 1; min-height: 0; }
@@ -153,46 +163,93 @@
 
     <div class="toolbar">
       <div class="tool-group" id="toolButtons">
-        <button class="tool-btn" data-tool="select">Pilih</button>
-        <button class="tool-btn active" data-tool="highlight">Highlight</button>
-        <button class="tool-btn" data-tool="underline">Underline</button>
-        <button class="tool-btn" data-tool="strikethrough">Coret</button>
-        <button class="tool-btn" data-tool="pen">Pena</button>
-        <button class="tool-btn" data-tool="rect">Kotak</button>
-        <button class="tool-btn" data-tool="cloud" title="Revision Cloud (Shortcut: C)">Cloud</button>
-        <button class="tool-btn" data-tool="circle">Lingkaran</button>
-        <button class="tool-btn" data-tool="arrow">Panah</button>
-        <button class="tool-btn" data-tool="callout" title="Panah + Kotak Catatan">Callout</button>
-        <button class="tool-btn" data-tool="text">Teks</button>
-        <button class="tool-btn" data-tool="note">Note</button>
-        <button class="tool-btn" data-tool="stamp">Stempel</button>
-        <select id="stampSelect" class="hidden" style="background:var(--disc);border:1px solid var(--border);color:var(--text);border-radius:999px;padding:5px 10px;font-size:11px;">
-          <option value="APPROVED">APPROVED</option>
-          <option value="REVIEWED">REVIEWED</option>
-          <option value="REVISI">REVISI</option>
-          <option value="PENTING">PENTING</option>
-          <option value="CONFIDENTIAL">CONFIDENTIAL</option>
-        </select>
+        <div class="tool-cluster">
+          <span class="cluster-lbl">Pilih</span>
+          <button class="tool-btn" data-tool="select" title="Pilih & Edit (Esc)">
+            <svg viewBox="0 0 24 24"><path d="M5 3l14 9-7 2-3 7z"/></svg><span>Pilih</span>
+          </button>
+        </div>
+
+        <div class="tool-cluster">
+          <span class="cluster-lbl">Gambar</span>
+          <button class="tool-btn" data-tool="pen" title="Pena Bebas (Pressure Support)">
+            <svg viewBox="0 0 24 24"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/></svg><span>Pena</span>
+          </button>
+          <button class="tool-btn active" data-tool="highlight" title="Sorotan / Highlight">
+            <svg viewBox="0 0 24 24"><path d="M9 11l-6 6v3h9l3-3"/><path d="M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg><span>Sorotan</span>
+          </button>
+          <button class="tool-btn" data-tool="underline" title="Garis Bawah">
+            <svg viewBox="0 0 24 24"><path d="M6 4v6a6 6 0 0 0 12 0V4"/><line x1="4" y1="20" x2="20" y2="20"/></svg><span>Underline</span>
+          </button>
+          <button class="tool-btn" data-tool="strikethrough" title="Coret">
+            <svg viewBox="0 0 24 24"><path d="M16 4H9a3 3 0 0 0-2.83 4"/><path d="M14 12a4 4 0 0 1 0 8H6"/><line x1="4" y1="12" x2="20" y2="12"/></svg><span>Coret</span>
+          </button>
+          <button class="tool-btn" data-tool="rect" title="Persegi Panjang">
+            <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1"/></svg><span>Kotak</span>
+          </button>
+          <button class="tool-btn" data-tool="circle" title="Elips / Lingkaran">
+            <svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="7"/></svg><span>Elips</span>
+          </button>
+          <button class="tool-btn" data-tool="arrow" title="Panah">
+            <svg viewBox="0 0 24 24"><line x1="5" y1="19" x2="19" y2="5"/><polyline points="9 5 19 5 19 15"/></svg><span>Panah</span>
+          </button>
+          <button class="tool-btn" data-tool="polyline" title="Polyline (Klik titik-titik, Double-klik / Enter selesai)">
+            <svg viewBox="0 0 24 24"><polyline points="3 17 9 7 15 14 21 5"/><circle cx="3" cy="17" r="1.5"/><circle cx="9" cy="7" r="1.5"/><circle cx="15" cy="14" r="1.5"/><circle cx="21" cy="5" r="1.5"/></svg><span>Polyline</span>
+          </button>
+          <button class="tool-btn" data-tool="polygon" title="Poligon Tertutup (Klik titik-titik, Double-klik / Enter selesai)">
+            <svg viewBox="0 0 24 24"><polygon points="12 3 21 9 18 20 6 20 3 9"/></svg><span>Poligon</span>
+          </button>
+        </div>
+
+        <div class="tool-cluster">
+          <span class="cluster-lbl">Revisi</span>
+          <button class="tool-btn" data-tool="cloud" title="Awan Revisi (Kotak)">
+            <svg viewBox="0 0 24 24"><path d="M17.5 19H9a5 5 0 0 1-.5-9.98A6 6 0 0 1 20 11.5 4.5 4.5 0 0 1 17.5 19z"/></svg><span>Awan</span>
+          </button>
+          <button class="tool-btn" data-tool="freecloud" title="Awan Bebas (Freehand Revision Cloud)">
+            <svg viewBox="0 0 24 24"><path d="M16 16h2a4 4 0 0 0 .5-7.97A5.5 5.5 0 0 0 8 9a4.5 4.5 0 0 0-1 8.87"/><path d="M3 20h10"/></svg><span>Awan Bebas</span>
+          </button>
+        </div>
+
+        <div class="tool-cluster">
+          <span class="cluster-lbl">Anotasi</span>
+          <button class="tool-btn" data-tool="callout" title="Callout (Panah + Catatan)">
+            <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="13" y2="12"/></svg><span>Callout</span>
+          </button>
+          <button class="tool-btn" data-tool="text" title="Teks">
+            <svg viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg><span>Teks</span>
+          </button>
+          <button class="tool-btn" data-tool="note" title="Catatan / Sticky Note">
+            <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>Catatan</span>
+          </button>
+          <button class="tool-btn" data-tool="stamp" title="Stempel">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/></svg><span>Stempel</span>
+          </button>
+          <select id="stampSelect" class="hidden" style="background:var(--disc);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:4px 8px;font-size:11px;">
+            <option value="APPROVED">APPROVED</option>
+            <option value="REVIEWED">REVIEWED</option>
+            <option value="REVISI">REVISI</option>
+            <option value="PENTING">PENTING</option>
+            <option value="CONFIDENTIAL">CONFIDENTIAL</option>
+          </select>
+        </div>
       </div>
 
       <div class="tool-group">
-        <div id="colorPalette" style="display:flex;gap:6px;padding:0 8px;"></div>
-        <select id="toolChestSelect" onchange="applyToolChest(this.value)" title="Tool Chest (Preset Alat Favorit)" style="background:var(--disc);border:1px solid var(--border);color:var(--text);border-radius:999px;padding:5px 10px;font-size:11px;max-width:130px;">
+        <div id="colorPalette" style="display:flex;gap:5px;padding:0 6px;"></div>
+        <select id="toolChestSelect" onchange="applyToolChest(this.value)" title="Tool Chest (Preset Alat Favorit)" style="background:var(--disc);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:5px 8px;font-size:11px;max-width:125px;">
           <option value="">Tool Chest...</option>
         </select>
-        <button class="tool-btn" onclick="saveToToolChest()" title="Simpan alat, warna & ketebalan saat ini ke Tool Chest">+ Preset</button>
-        <select id="strokeSelect" style="background:var(--disc);border:1px solid var(--border);color:var(--text);border-radius:999px;padding:5px 10px;font-size:11px;">
+        <button class="tool-btn" onclick="saveToToolChest()" title="Simpan alat, warna &amp; ketebalan saat ini ke Tool Chest">+ Preset</button>
+        <select id="strokeSelect" style="background:var(--disc);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:5px 8px;font-size:11px;">
           <option value="1.5">1.5px</option>
           <option value="2.5" selected>2.5px</option>
           <option value="4">4px</option>
           <option value="6">6px</option>
         </select>
         <button id="palmBtn" class="tool-btn" onclick="togglePalmReject()" title="Abaikan sentuhan jari agar telapak tangan aman saat memakai Apple Pencil / Stylus">Palm Reject: OFF</button>
-        <button class="tool-btn" onclick="undo()">Undo</button>
-        <button class="tool-btn" onclick="redo()">Redo</button>
-        <button class="tool-btn" onclick="changeZoom(-0.15)">-</button>
-        <span id="zoomLabel" style="font-size:11px;min-width:38px;text-align:center;">125%</span>
-        <button class="tool-btn" onclick="changeZoom(0.15)">+</button>
+        <button class="tool-btn" onclick="undo()" title="Undo (Ctrl+Z)">Undo</button>
+        <button class="tool-btn" onclick="redo()" title="Redo (Ctrl+Y)">Redo</button>
       </div>
     </div>
 
@@ -204,7 +261,7 @@
         <button onclick="redo()" title="Redo (3-jari tap)">&#8631;</button>
       </div>
       <div id="pagesArea" class="pages-area"></div>
-      <aside id="pdfSidebar" class="sidebar">
+      <aside id="pdfSidebar" class="sidebar collapsed">
         <div style="display:flex;border-bottom:1px solid var(--border);background:var(--card);">
           <button id="tabAnns" class="tab active" style="flex:1;border-radius:0;padding:10px;" onclick="switchSideTab('anns')">Anotasi (<span id="annCount">0</span>)</button>
           <button id="tabHist" class="tab" style="flex:1;border-radius:0;padding:10px;" onclick="switchSideTab('hist')">Riwayat (<span id="histCount">1</span>)</button>
@@ -238,6 +295,25 @@
         </div>
       </aside>
     </div>
+
+    <div id="bottomBar" class="bottom-bar">
+      <div class="bottom-group">
+        <span id="toolHint" style="color:var(--muted);font-size:11px;">Esc: Pilih &bull; Polyline/Poligon: Klik titik, Double-klik / Enter selesai</span>
+      </div>
+      <div class="bottom-group">
+        <button id="prevPageBtn" class="page-nav-btn" onclick="prevPage()" title="Halaman Sebelumnya">&#9664;</button>
+        <select id="pageSelect" class="page-select" onchange="goToPage(this.value)" title="Pilih Halaman"></select>
+        <span id="pageTotalLabel" style="font-size:12px;color:var(--muted);">dari 1</span>
+        <button id="nextPageBtn" class="page-nav-btn" onclick="nextPage()" title="Halaman Berikutnya">&#9654;</button>
+        <button id="viewModeBtn" class="page-nav-btn" onclick="toggleViewMode()" title="Ganti mode 1 Halaman atau Scroll Semua Halaman" style="margin-left:6px;">1 Hal</button>
+      </div>
+      <div class="bottom-group">
+        <button class="page-nav-btn" onclick="fitWidth()" title="Sesuaikan Lebar Layar">Fit</button>
+        <button class="page-nav-btn" onclick="changeZoom(-0.15)" title="Perkecil">-</button>
+        <span id="zoomLabel" style="font-size:12px;min-width:42px;text-align:center;font-weight:600;">125%</span>
+        <button class="page-nav-btn" onclick="changeZoom(0.15)" title="Perbesar">+</button>
+      </div>
+    </div>
   </div>
 
   <script type="module">
@@ -247,10 +323,13 @@
     const API_BASE = location.hostname.endsWith('.pages.dev') ? '/api' : 'https://warannotate.pages.dev/api';
     const COLORS = ['#facc15', '#22c55e', '#38bdf8', '#f43f5e', '#a855f7', '#fb923c', '#0f172a'];
     const TOOL_NAMES = {
-      highlight: 'Highlight', underline: 'Underline', strikethrough: 'Coret',
-      pen: 'Pena', rect: 'Kotak', cloud: 'Revision Cloud', circle: 'Lingkaran',
-      arrow: 'Panah', callout: 'Callout', text: 'Teks', note: 'Sticky Note', stamp: 'Stempel'
+      select: 'Pilih', highlight: 'Sorotan', underline: 'Underline', strikethrough: 'Coret',
+      pen: 'Pena', rect: 'Kotak', polyline: 'Polyline', polygon: 'Poligon',
+      cloud: 'Awan Revisi', freecloud: 'Awan Bebas', circle: 'Elips',
+      arrow: 'Panah', callout: 'Callout', text: 'Teks', note: 'Catatan', stamp: 'Stempel'
     };
+    let currentPage = 1;
+    let viewMode = 'single'; // 'single' | 'scroll'
     let punchFilter = 'all';
     const TOOL_CHEST_KEY = 'warannotate_tool_chest_v1';
     const DEFAULT_CHEST = [
@@ -613,11 +692,86 @@
       document.getElementById('saveMsg').textContent = '';
 
       pdfDoc = await pdfjsLib.getDocument({ data: new Uint8Array(activeRawBytes) }).promise;
+      currentPage = 1;
+      viewMode = 'single';
+      updatePaginationUI();
       await renderPages();
       renderSidebar();
       renderHistory();
       loadCommitHistory();
     }
+
+    function updatePaginationUI() {
+      if (!pdfDoc) return;
+      const total = pdfDoc.numPages;
+      if (currentPage < 1) currentPage = 1;
+      if (currentPage > total) currentPage = total;
+      const sel = document.getElementById('pageSelect');
+      if (sel) {
+        sel.innerHTML = '';
+        for (let i = 1; i <= total; i++) {
+          const opt = document.createElement('option');
+          opt.value = i;
+          opt.textContent = `Hal. ${i}`;
+          if (i === currentPage) opt.selected = true;
+          sel.appendChild(opt);
+        }
+      }
+      const totLbl = document.getElementById('pageTotalLabel');
+      if (totLbl) totLbl.textContent = `dari ${total}`;
+      const prevBtn = document.getElementById('prevPageBtn');
+      const nextBtn = document.getElementById('nextPageBtn');
+      if (prevBtn) prevBtn.disabled = viewMode === 'single' && currentPage <= 1;
+      if (nextBtn) nextBtn.disabled = viewMode === 'single' && currentPage >= total;
+      const vmBtn = document.getElementById('viewModeBtn');
+      if (vmBtn) {
+        vmBtn.textContent = viewMode === 'single' ? '1 Hal' : 'Semua';
+        vmBtn.classList.toggle('active', viewMode === 'scroll');
+      }
+    }
+
+    window.prevPage = async () => {
+      if (!pdfDoc || currentPage <= 1) return;
+      currentPage--;
+      await renderPages();
+      document.getElementById('pagesArea').scrollTop = 0;
+    };
+
+    window.nextPage = async () => {
+      if (!pdfDoc || currentPage >= pdfDoc.numPages) return;
+      currentPage++;
+      await renderPages();
+      document.getElementById('pagesArea').scrollTop = 0;
+    };
+
+    window.goToPage = async (val) => {
+      const p = Number(val);
+      if (!pdfDoc || !p || p < 1 || p > pdfDoc.numPages) return;
+      currentPage = p;
+      if (viewMode === 'scroll') {
+        const el = document.querySelector(`.page-wrap[data-page="${p}"]`);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        updatePaginationUI();
+      } else {
+        await renderPages();
+        document.getElementById('pagesArea').scrollTop = 0;
+      }
+    };
+
+    window.toggleViewMode = async () => {
+      viewMode = viewMode === 'single' ? 'scroll' : 'single';
+      await renderPages();
+    };
+
+    window.fitWidth = async () => {
+      if (!pdfDoc) return;
+      const page = await pdfDoc.getPage(currentPage);
+      const baseVp = page.getViewport({ scale: 1 });
+      const areaW = Math.max(320, document.getElementById('pagesArea').clientWidth - 48);
+      scale = Math.max(0.4, Math.min(2.5, +(areaW / baseVp.width).toFixed(2)));
+      document.getElementById('zoomLabel').textContent = Math.round(scale * 100) + '%';
+      await renderPages();
+    };
 
     window.switchSideTab = (tab) => {
       document.getElementById('tabAnns').classList.toggle('active', tab === 'anns');
@@ -676,17 +830,29 @@
 
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-      const is3dOpen = !document.getElementById('viewer3dView').classList.contains('hidden');
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        if (is3dOpen) { undo3d(); }
-        else { if (e.shiftKey) redo(); else undo(); }
+        if (e.shiftKey) redo(); else undo();
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
-        if (!is3dOpen) redo();
-      } else if ((e.key === 'Delete' || e.key === 'Backspace')) {
-        if (is3dOpen && selected3dId) { e.preventDefault(); delete3dSelected(); }
-        else if (!is3dOpen && selectedId) { e.preventDefault(); deleteSelected(); }
+        redo();
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
+        e.preventDefault();
+        deleteSelected();
+      } else if (e.key === 'Escape') {
+        if (window.__finishActivePoly) window.__finishActivePoly(true);
+        else {
+          activeTool = 'select';
+          document.querySelectorAll('#toolButtons .tool-btn').forEach(b => b.classList.toggle('active', b.dataset.tool === 'select'));
+          document.getElementById('stampSelect')?.classList.add('hidden');
+        }
+      } else if (e.key === 'Enter' && window.__finishActivePoly) {
+        e.preventDefault();
+        window.__finishActivePoly(false);
+      } else if (e.key === 'ArrowLeft' && !document.getElementById('annotatorView').classList.contains('hidden')) {
+        prevPage();
+      } else if (e.key === 'ArrowRight' && !document.getElementById('annotatorView').classList.contains('hidden')) {
+        nextPage();
       }
     });
 
@@ -740,7 +906,9 @@
     async function renderPages() {
       const area = document.getElementById('pagesArea');
       area.innerHTML = '';
-      for (let p = 1; p <= pdfDoc.numPages; p++) {
+      const startP = viewMode === 'single' ? currentPage : 1;
+      const endP = viewMode === 'single' ? currentPage : pdfDoc.numPages;
+      for (let p = startP; p <= endP; p++) {
         const page = await pdfDoc.getPage(p);
         const vp = page.getViewport({ scale });
         const dpr = window.devicePixelRatio || 1;
@@ -768,11 +936,12 @@
         wrap.appendChild(svg);
         area.appendChild(wrap);
       }
+      updatePaginationUI();
       renderOverlays();
     }
 
     function attachSvgEvents(svg, pageNum) {
-      let drawing = false, start = null, cur = null, penPts = [];
+      let drawing = false, start = null, cur = null, penPts = [], polyActive = false, polyPts = [];
       const norm = (e) => {
         const r = svg.getBoundingClientRect();
         const isStylus = e.pointerType === 'pen';
@@ -785,6 +954,23 @@
         };
       };
 
+      const finishPoly = (cancel) => {
+        if (!polyActive) return;
+        polyActive = false;
+        window.__finishActivePoly = null;
+        const draftG = svg.querySelector('g[data-draft="1"]');
+        if (draftG) draftG.remove();
+        const pts = polyPts.slice(0, -1);
+        polyPts = [];
+        if (cancel || pts.length < 2) return;
+        if (activeTool === 'polygon' && pts.length < 3) return;
+        const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+        const minX = Math.min(...xs), minY = Math.min(...ys), maxX = Math.max(...xs), maxY = Math.max(...ys);
+        const now = new Date().toISOString(), sw = parseFloat(document.getElementById('strokeSelect').value), id = 'ann_' + Date.now();
+        selectedId = id;
+        commit([...annotations, { id, page: pageNum, type: activeTool, color: activeColor, strokeWidth: sw, x: minX, y: minY, width: Math.max(0.01, maxX - minX), height: Math.max(0.01, maxY - minY), points: pts, author: 'Andi', createdAt: now, updatedAt: now }], `Tambah ${TOOL_NAMES[activeTool] || activeTool} (Hal. ${pageNum})`);
+      };
+
       // Prevent Safari/iPadOS touch scroll while drawing with pen/mouse/finger on canvas
       svg.addEventListener('touchstart', (e) => {
         if (activeTool !== 'select') e.preventDefault();
@@ -793,6 +979,10 @@
         if (activeTool !== 'select') e.preventDefault();
       }, { passive: false });
 
+      svg.ondblclick = (e) => {
+        if (polyActive) { e.preventDefault(); finishPoly(false); }
+      };
+
       svg.onpointerdown = (e) => {
         if (e.pointerType === 'mouse' && e.button !== 0) return;
         if (e.pointerType === 'pen') autoEnablePalmReject();
@@ -800,6 +990,23 @@
         if (activeTool === 'select') { if (e.target === svg) { selectedId = null; renderOverlays(); renderSidebar(); } return; }
         e.preventDefault();
         const pt = norm(e), now = new Date().toISOString();
+
+        if (activeTool === 'polyline' || activeTool === 'polygon') {
+          if (!polyActive) {
+            polyActive = true;
+            polyPts = [pt, pt];
+            window.__finishActivePoly = finishPoly;
+          } else {
+            if (activeTool === 'polygon' && polyPts.length >= 4 && Math.hypot(pt.x - polyPts[0].x, pt.y - polyPts[0].y) < 0.018) {
+              finishPoly(false);
+              return;
+            }
+            polyPts[polyPts.length - 1] = pt;
+            polyPts.push(pt);
+          }
+          updateDraft();
+          return;
+        }
 
         if (activeTool === 'note') {
           const id = 'ann_' + Date.now(); selectedId = id;
@@ -832,7 +1039,7 @@
 
         svg.setPointerCapture(e.pointerId);
         drawing = true; start = pt; cur = pt;
-        if (activeTool === 'pen') penPts = [pt];
+        if (activeTool === 'pen' || activeTool === 'freecloud') penPts = [pt];
         updateDraft();
       };
 
@@ -847,8 +1054,10 @@
         const w = svg.clientWidth, h = svg.clientHeight;
         const sw = parseFloat(document.getElementById('strokeSelect').value);
         let draftAnn = null;
-        if (activeTool === 'pen' && penPts.length >= 1) {
-          draftAnn = { type: 'pen', color: activeColor, strokeWidth: sw, x: 0, y: 0, width: 1, height: 1, points: penPts.length === 1 ? [penPts[0], penPts[0]] : penPts };
+        if (polyActive && polyPts.length >= 2) {
+          draftAnn = { type: activeTool, color: activeColor, strokeWidth: sw, x: 0, y: 0, width: 1, height: 1, points: polyPts };
+        } else if ((activeTool === 'pen' || activeTool === 'freecloud') && penPts.length >= 1) {
+          draftAnn = { type: activeTool, color: activeColor, strokeWidth: sw, x: 0, y: 0, width: 1, height: 1, points: penPts.length === 1 ? [penPts[0], penPts[0]] : penPts };
         } else if (activeTool === 'arrow' || activeTool === 'callout') {
           draftAnn = { type: activeTool, color: activeColor, strokeWidth: sw, x: start.x, y: start.y, x2: cur.x, y2: cur.y, width: Math.abs(cur.x - start.x), height: Math.abs(cur.y - start.y), text: 'Catatan...' };
         } else {
@@ -858,13 +1067,18 @@
       }
 
       svg.onpointermove = (e) => {
+        if (polyActive) {
+          polyPts[polyPts.length - 1] = norm(e);
+          updateDraft();
+          return;
+        }
         if (!drawing) return;
         e.preventDefault();
         const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
         const list = events && events.length ? events : [e];
         for (const ev of list) {
           cur = norm(ev);
-          if (activeTool === 'pen') penPts.push(cur);
+          if (activeTool === 'pen' || activeTool === 'freecloud') penPts.push(cur);
         }
         updateDraft();
       };
@@ -880,10 +1094,10 @@
         const draftG = svg.querySelector('g[data-draft="1"]');
         if (draftG) draftG.remove();
         const now = new Date().toISOString(), sw = parseFloat(document.getElementById('strokeSelect').value), id = 'ann_' + Date.now();
-        if (activeTool === 'pen' && penPts.length >= 2) {
+        if ((activeTool === 'pen' || activeTool === 'freecloud') && penPts.length >= 2) {
           const xs = penPts.map(p => p.x), ys = penPts.map(p => p.y);
           const minX = Math.min(...xs), minY = Math.min(...ys), maxX = Math.max(...xs), maxY = Math.max(...ys);
-          selectedId = id; commit([...annotations, { id, page: pageNum, type: 'pen', color: activeColor, strokeWidth: sw, x: minX, y: minY, width: Math.max(0.01, maxX - minX), height: Math.max(0.01, maxY - minY), points: penPts, author: 'Andi', createdAt: now, updatedAt: now }], `Tambah Pena (Hal. ${pageNum})`);
+          selectedId = id; commit([...annotations, { id, page: pageNum, type: activeTool, color: activeColor, strokeWidth: sw, x: minX, y: minY, width: Math.max(0.01, maxX - minX), height: Math.max(0.01, maxY - minY), points: penPts, author: 'Andi', createdAt: now, updatedAt: now }], `Tambah ${TOOL_NAMES[activeTool] || activeTool} (Hal. ${pageNum})`);
         } else if (activeTool === 'arrow') {
           if (Math.hypot(cur.x - start.x, cur.y - start.y) > 0.01) {
             selectedId = id; commit([...annotations, { id, page: pageNum, type: 'arrow', color: activeColor, strokeWidth: sw, x: start.x, y: start.y, x2: cur.x, y2: cur.y, width: Math.abs(cur.x - start.x), height: Math.abs(cur.y - start.y), author: 'Andi', createdAt: now, updatedAt: now }], `Tambah Panah (Hal. ${pageNum})`);
@@ -906,7 +1120,7 @@
     }
 
     function getAnnBounds(a, w, h) {
-      if (a.type === 'pen' && a.points?.length) {
+      if ((a.type === 'pen' || a.type === 'polyline' || a.type === 'polygon' || a.type === 'freecloud') && a.points?.length) {
         const xs = a.points.map(p => p.x), ys = a.points.map(p => p.y);
         const minX = Math.min(...xs), minY = Math.min(...ys), maxX = Math.max(...xs), maxY = Math.max(...ys);
         return { x: minX, y: minY, width: Math.max(0.01, maxX - minX), height: Math.max(0.01, maxY - minY) };
@@ -968,8 +1182,8 @@
               updated.x2 = (origClone.x2 ?? origClone.x + origClone.width) + actualDx;
               updated.y2 = (origClone.y2 ?? origClone.y + origClone.height) + actualDy;
             }
-            if (updated.type === 'pen' && updated.points) {
-              updated.points = origClone.points.map(p => ({ x: p.x + actualDx, y: p.y + actualDy }));
+            if ((updated.type === 'pen' || updated.type === 'polyline' || updated.type === 'polygon' || updated.type === 'freecloud') && updated.points) {
+              updated.points = origClone.points.map(p => ({ ...p, x: p.x + actualDx, y: p.y + actualDy }));
             }
           } else if (mode === 'resize') {
             let nx = origB.x, ny = origB.y, nw = origB.width, nh = origB.height;
@@ -986,8 +1200,9 @@
               ny = newY;
             }
 
-            if (updated.type === 'pen' && origClone.points?.length) {
+            if ((updated.type === 'pen' || updated.type === 'polyline' || updated.type === 'polygon' || updated.type === 'freecloud') && origClone.points?.length) {
               updated.points = origClone.points.map(p => ({
+                ...p,
                 x: nx + ((p.x - origB.x) / origB.width) * nw,
                 y: ny + ((p.y - origB.y) / origB.height) * nh
               }));
@@ -1064,6 +1279,41 @@
           return segs;
         }
         return `<path d="${a.points.map((pt, i) => `${i===0?'M':'L'} ${pt.x*w} ${pt.y*h}`).join(' ')}" fill="none" stroke="${a.color}" stroke-width="${baseW}" stroke-linecap="round" stroke-linejoin="round"/>`;
+      }
+      if (a.type === 'polyline' && a.points?.length) {
+        const ptsStr = a.points.map(pt => `${(pt.x*w).toFixed(1)},${(pt.y*h).toFixed(1)}`).join(' ');
+        return `<polyline points="${ptsStr}" fill="none" stroke="${a.color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`;
+      }
+      if (a.type === 'polygon' && a.points?.length) {
+        const ptsStr = a.points.map(pt => `${(pt.x*w).toFixed(1)},${(pt.y*h).toFixed(1)}`).join(' ');
+        return `<polygon points="${ptsStr}" fill="${a.color}" fill-opacity="0.08" stroke="${a.color}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+      }
+      if (a.type === 'freecloud' && a.points?.length) {
+        const sampled = [];
+        const minStep = 18 * scale;
+        for (const pt of a.points) {
+          const x = pt.x * w, y = pt.y * h;
+          if (!sampled.length || Math.hypot(x - sampled[sampled.length - 1].x, y - sampled[sampled.length - 1].y) >= minStep) {
+            sampled.push({ x, y });
+          }
+        }
+        const lastPt = a.points[a.points.length - 1];
+        if (lastPt && sampled.length && Math.hypot(lastPt.x * w - sampled[sampled.length - 1].x, lastPt.y * h - sampled[sampled.length - 1].y) > 4) {
+          sampled.push({ x: lastPt.x * w, y: lastPt.y * h });
+        }
+        if (sampled.length < 2) return '';
+        let d = `M ${sampled[0].x.toFixed(1)} ${sampled[0].y.toFixed(1)} `;
+        for (let i = 0; i < sampled.length - 1; i++) {
+          const p1 = sampled[i], p2 = sampled[i + 1];
+          const dx = p2.x - p1.x, dy = p2.y - p1.y;
+          const len = Math.max(1, Math.hypot(dx, dy));
+          const nx = -dy / len, ny = dx / len;
+          const bulge = Math.max(5 * scale, Math.min(14 * scale, len * 0.45));
+          const cx = (p1.x + p2.x) * 0.5 + nx * bulge;
+          const cy = (p1.y + p2.y) * 0.5 + ny * bulge;
+          d += `Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${p2.x.toFixed(1)} ${p2.y.toFixed(1)} `;
+        }
+        return `<path d="${d}" fill="none" stroke="${a.color}" stroke-width="${sw}" stroke-linecap="round"/>`;
       }
       if (a.type === 'text') {
         const fs = (a.fontSize || 14) * scale;
@@ -1385,10 +1635,7 @@
         sel.value = String(val);
       }
     };
-    // Auto-collapse sidebars on iPad/tablet screens for full-canvas ProCraft experience
-    if (window.innerWidth <= 1024) {
-      document.getElementById('pdfSidebar')?.classList.add('collapsed');
-    }
+    // Panel is collapsed by default on all screen sizes (class="sidebar collapsed" in HTML)
 
     // ProCraft/Procreate 2-finger tap Undo & 3-finger tap Redo on iPad/tablet
     function attachMultiFingerUndo(el, onUndo, onRedo) {

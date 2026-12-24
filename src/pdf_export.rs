@@ -237,6 +237,76 @@ pub fn export_annotated_pdf(
                         }
                     }
                 }
+                "polyline" | "polygon" => {
+                    if let Some(pts) = &ann.points {
+                        if pts.len() >= 2 {
+                            let _ = write!(ops, "q {r:.3} {g:.3} {b:.3} RG {sw:.2} w 1 J 1 j ");
+                            for (i, p) in pts.iter().enumerate() {
+                                let px = p.x * pw;
+                                let py = ph - p.y * ph;
+                                if i == 0 {
+                                    let _ = write!(ops, "{px:.2} {py:.2} m ");
+                                } else {
+                                    let _ = write!(ops, "{px:.2} {py:.2} l ");
+                                }
+                            }
+                            if ann.kind == "polygon" {
+                                ops.push_str("h ");
+                            }
+                            ops.push_str("S Q\n");
+                        }
+                    }
+                }
+                "freecloud" => {
+                    if let Some(pts) = &ann.points {
+                        if pts.len() >= 2 {
+                            let mut sampled: Vec<(f64, f64)> = Vec::new();
+                            let min_step = 18.0_f64;
+                            for p in pts {
+                                let px = p.x * pw;
+                                let py = ph - p.y * ph;
+                                if let Some(&(lx, ly)) = sampled.last() {
+                                    if ((px - lx).powi(2) + (py - ly).powi(2)).sqrt() >= min_step {
+                                        sampled.push((px, py));
+                                    }
+                                } else {
+                                    sampled.push((px, py));
+                                }
+                            }
+                            if let Some(last_p) = pts.last() {
+                                let px = last_p.x * pw;
+                                let py = ph - last_p.y * ph;
+                                if let Some(&(lx, ly)) = sampled.last() {
+                                    if ((px - lx).powi(2) + (py - ly).powi(2)).sqrt() > 4.0 {
+                                        sampled.push((px, py));
+                                    }
+                                }
+                            }
+                            if sampled.len() >= 2 {
+                                let _ = write!(ops, "q {r:.3} {g:.3} {b:.3} RG {sw:.2} w 1 J 1 j ");
+                                let _ = write!(ops, "{:.2} {:.2} m ", sampled[0].0, sampled[0].1);
+                                for i in 0..sampled.len() - 1 {
+                                    let (x1, y1) = sampled[i];
+                                    let (x2, y2) = sampled[i + 1];
+                                    let dx = x2 - x1;
+                                    let dy = y2 - y1;
+                                    let len = (dx * dx + dy * dy).sqrt().max(1.0);
+                                    let nx = -dy / len;
+                                    let ny = dx / len;
+                                    let bulge = (len * 0.45).clamp(5.0, 14.0);
+                                    let cx = (x1 + x2) * 0.5 + nx * bulge;
+                                    let cy = (y1 + y2) * 0.5 + ny * bulge;
+                                    let c1x = x1 + (cx - x1) * 0.66;
+                                    let c1y = y1 + (cy - y1) * 0.66;
+                                    let c2x = x2 + (cx - x2) * 0.66;
+                                    let c2y = y2 + (cy - y2) * 0.66;
+                                    let _ = write!(ops, "{c1x:.2} {c1y:.2} {c2x:.2} {c2y:.2} {x2:.2} {y2:.2} c ");
+                                }
+                                ops.push_str("S Q\n");
+                            }
+                        }
+                    }
+                }
                 "text" => {
                     let fs = ann.font_size.unwrap_or(13.0);
                     let txt = ann.text.as_deref().unwrap_or("");

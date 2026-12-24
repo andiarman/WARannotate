@@ -227,6 +227,7 @@
     <div class="toolbar">
       <div class="tool-group" id="tool3dButtons">
         <button class="tool-btn active" data-tool3d="orbit">Orbit / Geser 3D</button>
+        <button class="tool-btn" data-tool3d="sketch3d">Sketsa Pen 3D</button>
         <button class="tool-btn" data-tool3d="pin3d">Pin Anotasi 3D</button>
         <button class="tool-btn" data-tool3d="move3d">Geser Pin 3D</button>
         <button class="tool-btn" data-tool3d="measure3d">Ukur Jarak 3D</button>
@@ -234,6 +235,14 @@
       </div>
       <div class="tool-group">
         <div id="color3dPalette" style="display:flex;gap:6px;padding:0 8px;"></div>
+        <select id="stroke3dSelect" style="background:#1e293b;border:1px solid #334155;border-radius:6px;padding:4px 6px;font-size:11px;">
+          <option value="1">Tipis</option>
+          <option value="2" selected>Sedang</option>
+          <option value="3.5">Tebal</option>
+          <option value="5">Ekstra</option>
+        </select>
+        <button id="palm3dBtn" class="tool-btn" onclick="togglePalmReject()" title="Otomatis aktif saat memakai Apple Pencil / Stylus">Palm Reject: OFF</button>
+        <button class="tool-btn" onclick="undo3d()">Undo</button>
       </div>
     </div>
 
@@ -615,6 +624,45 @@
       save3dTimer = setTimeout(() => save3dAnnotations(false), 2000);
     }
 
+    function add3dStrokeToGroup(pts, color, baseThickness, targetGroup) {
+      if (!THREE_MOD || !pts || pts.length < 2) return;
+      const { THREE } = THREE_MOD;
+      const mat = new THREE.MeshBasicMaterial({ color: color || '#facc15' });
+      const up = new THREE.Vector3(0, 1, 0);
+
+      for (let i = 1; i < pts.length; i++) {
+        const p0 = new THREE.Vector3(pts[i - 1].x, pts[i - 1].y, pts[i - 1].z);
+        const p1 = new THREE.Vector3(pts[i].x, pts[i].y, pts[i].z);
+        const dir = p1.clone().sub(p0);
+        const len = dir.length();
+        if (len < 0.0005) continue;
+
+        const pr = ((pts[i - 1].p ?? 0.5) + (pts[i].p ?? 0.5)) * 0.5;
+        const radius = Math.max(0.004, 0.009 * (baseThickness || 2) * (0.35 + pr * 1.35));
+
+        const cylGeo = new THREE.CylinderGeometry(radius, radius, len, 6, 1, false);
+        const mesh = new THREE.Mesh(cylGeo, mat);
+        mesh.position.copy(p0).add(p1).multiplyScalar(0.5);
+        mesh.quaternion.setFromUnitVectors(up, dir.normalize());
+        targetGroup.add(mesh);
+
+        if (i === 1 || i === pts.length - 1 || i % 3 === 0) {
+          const cap = new THREE.Mesh(new THREE.SphereGeometry(radius, 6, 6), mat);
+          cap.position.copy(p1);
+          targetGroup.add(cap);
+        }
+      }
+    }
+
+    window.undo3d = () => {
+      if (!ann3d.length) return;
+      ann3d = ann3d.slice(0, -1);
+      selected3dId = null;
+      render3dAnnotations();
+      render3dSidebar();
+      schedule3dAutosave();
+    };
+
     function render3dAnnotations() {
       if (!threeCtx || !THREE_MOD) return;
       const { THREE } = THREE_MOD;
@@ -625,7 +673,9 @@
       labelsEl.innerHTML = '';
 
       ann3d.forEach((a, idx) => {
-        if (a.type === 'pin3d') {
+        if (a.type === 'sketch3d' && a.points?.length) {
+          add3dStrokeToGroup(a.points, a.color, a.thickness || 2, annGroup);
+        } else if (a.type === 'pin3d') {
           const geo = new THREE.SphereGeometry(0.08, 16, 16);
           const mat = new THREE.MeshBasicMaterial({ color: a.color || '#facc15' });
           const mesh = new THREE.Mesh(geo, mat);
@@ -720,8 +770,12 @@
       ann3d.forEach((a, idx) => {
         const card = document.createElement('div');
         card.className = 'ann-card' + (a.id === selected3dId ? ' selected' : '');
-        const title = a.type === 'measure3d' ? `Ukur Jarak #${idx + 1}` : `Pin 3D #${idx + 1}`;
-        card.innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="font-weight:600;display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:${a.color || '#facc15'};display:inline-block;"></span>${title}</span></div><div style="color:#94a3b8;">${a.text || (a.type === 'measure3d' ? 'Pengukuran 3D' : '(Tanpa catatan)')}</div>`;
+        const title = a.type === 'measure3d'
+          ? `Ukur Jarak #${idx + 1}`
+          : a.type === 'sketch3d'
+          ? `Sketsa Pen 3D #${idx + 1}`
+          : `Pin 3D #${idx + 1}`;
+        card.innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="font-weight:600;display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:${a.color || '#facc15'};display:inline-block;"></span>${title}</span></div><div style="color:#94a3b8;">${a.text || (a.type === 'measure3d' ? 'Pengukuran 3D' : a.type === 'sketch3d' ? `${a.points?.length || 0} titik pressure` : '(Tanpa catatan)')}</div>`;
         card.onclick = () => {
           selected3dId = a.id;
           if (a.camPos && a.camTarget && threeCtx) {
@@ -989,18 +1043,72 @@
       document.getElementById('loading3dOverlay').style.display = 'none';
 
       const raycaster = new THREE.Raycaster();
-      threeCtx = { scene, camera, renderer, controls, modelGroup, annGroup, raycaster, animId: 0 };
+      const draft3dGroup = new THREE.Group();
+      scene.add(draft3dGroup);
+      threeCtx = { scene, camera, renderer, controls, modelGroup, annGroup, draft3dGroup, raycaster, animId: 0 };
 
       let draggingPinId = null;
+      let sketching3d = false;
+      let sketch3dPts = [];
+      let sketchPlane = new THREE.Plane();
+
       const getMouseNdc = (ev) => {
         const r = renderer.domElement.getBoundingClientRect();
         return new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
       };
 
+      const sample3dPoint = (ev, fallbackPlane) => {
+        raycaster.setFromCamera(getMouseNdc(ev), camera);
+        const hits = raycaster.intersectObjects(modelGroup.children, true);
+        const isPen = ev.pointerType === 'pen';
+        const rawP = typeof ev.pressure === 'number' ? ev.pressure : 0.5;
+        const p = isPen ? Math.max(0.1, Math.min(1, rawP > 0 ? rawP : 0.5)) : 0.5;
+
+        if (hits.length) {
+          const hitPt = hits[0].point.clone();
+          // Nudge slightly toward camera so stroke sits cleanly on top of surfaces
+          const toCam = camera.position.clone().sub(hitPt).normalize().multiplyScalar(0.014);
+          hitPt.add(toCam);
+          return { x: hitPt.x, y: hitPt.y, z: hitPt.z, p, vec: hitPt };
+        }
+        if (fallbackPlane) {
+          const out = new THREE.Vector3();
+          if (raycaster.ray.intersectPlane(fallbackPlane, out)) {
+            return { x: out.x, y: out.y, z: out.z, p, vec: out };
+          }
+        }
+        return null;
+      };
+
+      renderer.domElement.addEventListener('touchstart', (ev) => {
+        if (tool3d !== 'orbit') ev.preventDefault();
+      }, { passive: false });
+      renderer.domElement.addEventListener('touchmove', (ev) => {
+        if (tool3d !== 'orbit') ev.preventDefault();
+      }, { passive: false });
+
       renderer.domElement.onpointerdown = (ev) => {
+        if (ev.pointerType === 'pen') autoEnablePalmReject();
         if (tool3d === 'orbit') return;
+        if (window.__palmReject && ev.pointerType === 'touch') return;
+        ev.preventDefault();
+
         const ndc = getMouseNdc(ev);
         raycaster.setFromCamera(ndc, camera);
+
+        if (tool3d === 'sketch3d') {
+          const camNormal = new THREE.Vector3();
+          camera.getWorldDirection(camNormal).negate();
+          sketchPlane.setFromNormalAndCoplanarPoint(camNormal, controls.target);
+          const first = sample3dPoint(ev, sketchPlane);
+          if (first) {
+            sketchPlane.setFromNormalAndCoplanarPoint(camNormal, first.vec);
+            sketching3d = true;
+            sketch3dPts = [{ x: first.x, y: first.y, z: first.z, p: first.p }];
+            renderer.domElement.setPointerCapture(ev.pointerId);
+          }
+          return;
+        }
 
         if (tool3d === 'move3d') {
           const pinHits = raycaster.intersectObjects(annGroup.children, false);
@@ -1061,6 +1169,24 @@
       };
 
       renderer.domElement.onpointermove = (ev) => {
+        if (sketching3d && tool3d === 'sketch3d') {
+          ev.preventDefault();
+          const events = typeof ev.getCoalescedEvents === 'function' ? ev.getCoalescedEvents() : [ev];
+          const list = events && events.length ? events : [ev];
+          for (const cev of list) {
+            const pt = sample3dPoint(cev, sketchPlane);
+            if (pt) {
+              const last = sketch3dPts[sketch3dPts.length - 1];
+              if (!last || Math.hypot(pt.x - last.x, pt.y - last.y, pt.z - last.z) > 0.008) {
+                sketch3dPts.push({ x: pt.x, y: pt.y, z: pt.z, p: pt.p });
+              }
+            }
+          }
+          while (draft3dGroup.children.length) draft3dGroup.remove(draft3dGroup.children[0]);
+          const thick = parseFloat(document.getElementById('stroke3dSelect').value) || 2;
+          add3dStrokeToGroup(sketch3dPts, color3d, thick, draft3dGroup);
+          return;
+        }
         if (!draggingPinId || tool3d !== 'move3d') return;
         raycaster.setFromCamera(getMouseNdc(ev), camera);
         const hits = raycaster.intersectObjects(modelGroup.children, true);
@@ -1071,12 +1197,39 @@
         }
       };
 
-      renderer.domElement.onpointerup = () => {
+      const finish3dStroke = () => {
+        if (sketching3d) {
+          sketching3d = false;
+          while (draft3dGroup.children.length) draft3dGroup.remove(draft3dGroup.children[0]);
+          if (sketch3dPts.length >= 2) {
+            const id = 'sk3d_' + Date.now();
+            const thick = parseFloat(document.getElementById('stroke3dSelect').value) || 2;
+            selected3dId = id;
+            ann3d.push({
+              id,
+              type: 'sketch3d',
+              color: color3d,
+              thickness: thick,
+              camPos: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+              camTarget: { x: controls.target.x, y: controls.target.y, z: controls.target.z },
+              points: sketch3dPts,
+              text: '',
+              createdAt: new Date().toISOString()
+            });
+            render3dAnnotations();
+            render3dSidebar();
+            schedule3dAutosave();
+          }
+          sketch3dPts = [];
+        }
         if (draggingPinId) {
           draggingPinId = null;
           schedule3dAutosave();
         }
       };
+
+      renderer.domElement.onpointerup = finish3dStroke;
+      renderer.domElement.onpointercancel = finish3dStroke;
 
       const animate = () => {
         if (!threeCtx) return;
@@ -1235,6 +1388,45 @@
       save3dTimer = setTimeout(() => save3dAnnotations(false), 2000);
     }
 
+    function add3dStrokeToGroup(pts, color, baseThickness, targetGroup) {
+      if (!THREE_MOD || !pts || pts.length < 2) return;
+      const { THREE } = THREE_MOD;
+      const mat = new THREE.MeshBasicMaterial({ color: color || '#facc15' });
+      const up = new THREE.Vector3(0, 1, 0);
+
+      for (let i = 1; i < pts.length; i++) {
+        const p0 = new THREE.Vector3(pts[i - 1].x, pts[i - 1].y, pts[i - 1].z);
+        const p1 = new THREE.Vector3(pts[i].x, pts[i].y, pts[i].z);
+        const dir = p1.clone().sub(p0);
+        const len = dir.length();
+        if (len < 0.0005) continue;
+
+        const pr = ((pts[i - 1].p ?? 0.5) + (pts[i].p ?? 0.5)) * 0.5;
+        const radius = Math.max(0.004, 0.009 * (baseThickness || 2) * (0.35 + pr * 1.35));
+
+        const cylGeo = new THREE.CylinderGeometry(radius, radius, len, 6, 1, false);
+        const mesh = new THREE.Mesh(cylGeo, mat);
+        mesh.position.copy(p0).add(p1).multiplyScalar(0.5);
+        mesh.quaternion.setFromUnitVectors(up, dir.normalize());
+        targetGroup.add(mesh);
+
+        if (i === 1 || i === pts.length - 1 || i % 3 === 0) {
+          const cap = new THREE.Mesh(new THREE.SphereGeometry(radius, 6, 6), mat);
+          cap.position.copy(p1);
+          targetGroup.add(cap);
+        }
+      }
+    }
+
+    window.undo3d = () => {
+      if (!ann3d.length) return;
+      ann3d = ann3d.slice(0, -1);
+      selected3dId = null;
+      render3dAnnotations();
+      render3dSidebar();
+      schedule3dAutosave();
+    };
+
     function render3dAnnotations() {
       if (!threeCtx || !THREE_MOD) return;
       const { THREE } = THREE_MOD;
@@ -1245,7 +1437,9 @@
       labelsEl.innerHTML = '';
 
       ann3d.forEach((a, idx) => {
-        if (a.type === 'pin3d') {
+        if (a.type === 'sketch3d' && a.points?.length) {
+          add3dStrokeToGroup(a.points, a.color, a.thickness || 2, annGroup);
+        } else if (a.type === 'pin3d') {
           const geo = new THREE.SphereGeometry(0.08, 16, 16);
           const mat = new THREE.MeshBasicMaterial({ color: a.color || '#facc15' });
           const mesh = new THREE.Mesh(geo, mat);
@@ -1340,8 +1534,12 @@
       ann3d.forEach((a, idx) => {
         const card = document.createElement('div');
         card.className = 'ann-card' + (a.id === selected3dId ? ' selected' : '');
-        const title = a.type === 'measure3d' ? `Ukur Jarak #${idx + 1}` : `Pin 3D #${idx + 1}`;
-        card.innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="font-weight:600;display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:${a.color || '#facc15'};display:inline-block;"></span>${title}</span></div><div style="color:#94a3b8;">${a.text || (a.type === 'measure3d' ? 'Pengukuran 3D' : '(Tanpa catatan)')}</div>`;
+        const title = a.type === 'measure3d'
+          ? `Ukur Jarak #${idx + 1}`
+          : a.type === 'sketch3d'
+          ? `Sketsa Pen 3D #${idx + 1}`
+          : `Pin 3D #${idx + 1}`;
+        card.innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="font-weight:600;display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:${a.color || '#facc15'};display:inline-block;"></span>${title}</span></div><div style="color:#94a3b8;">${a.text || (a.type === 'measure3d' ? 'Pengukuran 3D' : a.type === 'sketch3d' ? `${a.points?.length || 0} titik pressure` : '(Tanpa catatan)')}</div>`;
         card.onclick = () => {
           selected3dId = a.id;
           if (a.camPos && a.camTarget && threeCtx) {
@@ -1609,18 +1807,72 @@
       document.getElementById('loading3dOverlay').style.display = 'none';
 
       const raycaster = new THREE.Raycaster();
-      threeCtx = { scene, camera, renderer, controls, modelGroup, annGroup, raycaster, animId: 0 };
+      const draft3dGroup = new THREE.Group();
+      scene.add(draft3dGroup);
+      threeCtx = { scene, camera, renderer, controls, modelGroup, annGroup, draft3dGroup, raycaster, animId: 0 };
 
       let draggingPinId = null;
+      let sketching3d = false;
+      let sketch3dPts = [];
+      let sketchPlane = new THREE.Plane();
+
       const getMouseNdc = (ev) => {
         const r = renderer.domElement.getBoundingClientRect();
         return new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
       };
 
+      const sample3dPoint = (ev, fallbackPlane) => {
+        raycaster.setFromCamera(getMouseNdc(ev), camera);
+        const hits = raycaster.intersectObjects(modelGroup.children, true);
+        const isPen = ev.pointerType === 'pen';
+        const rawP = typeof ev.pressure === 'number' ? ev.pressure : 0.5;
+        const p = isPen ? Math.max(0.1, Math.min(1, rawP > 0 ? rawP : 0.5)) : 0.5;
+
+        if (hits.length) {
+          const hitPt = hits[0].point.clone();
+          // Nudge slightly toward camera so stroke sits cleanly on top of surfaces
+          const toCam = camera.position.clone().sub(hitPt).normalize().multiplyScalar(0.014);
+          hitPt.add(toCam);
+          return { x: hitPt.x, y: hitPt.y, z: hitPt.z, p, vec: hitPt };
+        }
+        if (fallbackPlane) {
+          const out = new THREE.Vector3();
+          if (raycaster.ray.intersectPlane(fallbackPlane, out)) {
+            return { x: out.x, y: out.y, z: out.z, p, vec: out };
+          }
+        }
+        return null;
+      };
+
+      renderer.domElement.addEventListener('touchstart', (ev) => {
+        if (tool3d !== 'orbit') ev.preventDefault();
+      }, { passive: false });
+      renderer.domElement.addEventListener('touchmove', (ev) => {
+        if (tool3d !== 'orbit') ev.preventDefault();
+      }, { passive: false });
+
       renderer.domElement.onpointerdown = (ev) => {
+        if (ev.pointerType === 'pen') autoEnablePalmReject();
         if (tool3d === 'orbit') return;
+        if (window.__palmReject && ev.pointerType === 'touch') return;
+        ev.preventDefault();
+
         const ndc = getMouseNdc(ev);
         raycaster.setFromCamera(ndc, camera);
+
+        if (tool3d === 'sketch3d') {
+          const camNormal = new THREE.Vector3();
+          camera.getWorldDirection(camNormal).negate();
+          sketchPlane.setFromNormalAndCoplanarPoint(camNormal, controls.target);
+          const first = sample3dPoint(ev, sketchPlane);
+          if (first) {
+            sketchPlane.setFromNormalAndCoplanarPoint(camNormal, first.vec);
+            sketching3d = true;
+            sketch3dPts = [{ x: first.x, y: first.y, z: first.z, p: first.p }];
+            renderer.domElement.setPointerCapture(ev.pointerId);
+          }
+          return;
+        }
 
         if (tool3d === 'move3d') {
           const pinHits = raycaster.intersectObjects(annGroup.children, false);
@@ -1681,6 +1933,24 @@
       };
 
       renderer.domElement.onpointermove = (ev) => {
+        if (sketching3d && tool3d === 'sketch3d') {
+          ev.preventDefault();
+          const events = typeof ev.getCoalescedEvents === 'function' ? ev.getCoalescedEvents() : [ev];
+          const list = events && events.length ? events : [ev];
+          for (const cev of list) {
+            const pt = sample3dPoint(cev, sketchPlane);
+            if (pt) {
+              const last = sketch3dPts[sketch3dPts.length - 1];
+              if (!last || Math.hypot(pt.x - last.x, pt.y - last.y, pt.z - last.z) > 0.008) {
+                sketch3dPts.push({ x: pt.x, y: pt.y, z: pt.z, p: pt.p });
+              }
+            }
+          }
+          while (draft3dGroup.children.length) draft3dGroup.remove(draft3dGroup.children[0]);
+          const thick = parseFloat(document.getElementById('stroke3dSelect').value) || 2;
+          add3dStrokeToGroup(sketch3dPts, color3d, thick, draft3dGroup);
+          return;
+        }
         if (!draggingPinId || tool3d !== 'move3d') return;
         raycaster.setFromCamera(getMouseNdc(ev), camera);
         const hits = raycaster.intersectObjects(modelGroup.children, true);
@@ -1691,12 +1961,39 @@
         }
       };
 
-      renderer.domElement.onpointerup = () => {
+      const finish3dStroke = () => {
+        if (sketching3d) {
+          sketching3d = false;
+          while (draft3dGroup.children.length) draft3dGroup.remove(draft3dGroup.children[0]);
+          if (sketch3dPts.length >= 2) {
+            const id = 'sk3d_' + Date.now();
+            const thick = parseFloat(document.getElementById('stroke3dSelect').value) || 2;
+            selected3dId = id;
+            ann3d.push({
+              id,
+              type: 'sketch3d',
+              color: color3d,
+              thickness: thick,
+              camPos: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+              camTarget: { x: controls.target.x, y: controls.target.y, z: controls.target.z },
+              points: sketch3dPts,
+              text: '',
+              createdAt: new Date().toISOString()
+            });
+            render3dAnnotations();
+            render3dSidebar();
+            schedule3dAutosave();
+          }
+          sketch3dPts = [];
+        }
         if (draggingPinId) {
           draggingPinId = null;
           schedule3dAutosave();
         }
       };
+
+      renderer.domElement.onpointerup = finish3dStroke;
+      renderer.domElement.onpointercancel = finish3dStroke;
 
       const animate = () => {
         if (!threeCtx) return;
@@ -1716,33 +2013,41 @@
     window.togglePalmReject = () => {
       window.__palmReject = !window.__palmReject;
       window.__palmManualOff = !window.__palmReject;
-      const btn = document.getElementById('palmBtn');
-      btn.textContent = window.__palmReject ? 'Palm Reject: ON' : 'Palm Reject: OFF';
-      btn.classList.toggle('active', window.__palmReject);
+      ['palmBtn', 'palm3dBtn'].forEach(id => {
+        const btn = document.getElementById(id);
+        if (btn) {
+          btn.textContent = window.__palmReject ? 'Palm Reject: ON' : 'Palm Reject: OFF';
+          btn.classList.toggle('active', window.__palmReject);
+        }
+      });
     };
 
     function autoEnablePalmReject() {
       if (!window.__palmReject && !window.__palmManualOff) {
         window.__palmReject = true;
-        const btn = document.getElementById('palmBtn');
-        if (btn) {
-          btn.textContent = 'Palm Reject: AUTO (Pen)';
-          btn.classList.add('active');
-        }
+        ['palmBtn', 'palm3dBtn'].forEach(id => {
+          const btn = document.getElementById(id);
+          if (btn) {
+            btn.textContent = 'Palm Reject: AUTO (Pen)';
+            btn.classList.add('active');
+          }
+        });
       }
     }
 
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      const is3dOpen = !document.getElementById('viewer3dView').classList.contains('hidden');
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        if (e.shiftKey) redo(); else undo();
+        if (is3dOpen) { undo3d(); }
+        else { if (e.shiftKey) redo(); else undo(); }
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
-        redo();
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
-        e.preventDefault();
-        deleteSelected();
+        if (!is3dOpen) redo();
+      } else if ((e.key === 'Delete' || e.key === 'Backspace')) {
+        if (is3dOpen && selected3dId) { e.preventDefault(); delete3dSelected(); }
+        else if (!is3dOpen && selectedId) { e.preventDefault(); deleteSelected(); }
       }
     });
 
@@ -2452,6 +2757,45 @@
       save3dTimer = setTimeout(() => save3dAnnotations(false), 2000);
     }
 
+    function add3dStrokeToGroup(pts, color, baseThickness, targetGroup) {
+      if (!THREE_MOD || !pts || pts.length < 2) return;
+      const { THREE } = THREE_MOD;
+      const mat = new THREE.MeshBasicMaterial({ color: color || '#facc15' });
+      const up = new THREE.Vector3(0, 1, 0);
+
+      for (let i = 1; i < pts.length; i++) {
+        const p0 = new THREE.Vector3(pts[i - 1].x, pts[i - 1].y, pts[i - 1].z);
+        const p1 = new THREE.Vector3(pts[i].x, pts[i].y, pts[i].z);
+        const dir = p1.clone().sub(p0);
+        const len = dir.length();
+        if (len < 0.0005) continue;
+
+        const pr = ((pts[i - 1].p ?? 0.5) + (pts[i].p ?? 0.5)) * 0.5;
+        const radius = Math.max(0.004, 0.009 * (baseThickness || 2) * (0.35 + pr * 1.35));
+
+        const cylGeo = new THREE.CylinderGeometry(radius, radius, len, 6, 1, false);
+        const mesh = new THREE.Mesh(cylGeo, mat);
+        mesh.position.copy(p0).add(p1).multiplyScalar(0.5);
+        mesh.quaternion.setFromUnitVectors(up, dir.normalize());
+        targetGroup.add(mesh);
+
+        if (i === 1 || i === pts.length - 1 || i % 3 === 0) {
+          const cap = new THREE.Mesh(new THREE.SphereGeometry(radius, 6, 6), mat);
+          cap.position.copy(p1);
+          targetGroup.add(cap);
+        }
+      }
+    }
+
+    window.undo3d = () => {
+      if (!ann3d.length) return;
+      ann3d = ann3d.slice(0, -1);
+      selected3dId = null;
+      render3dAnnotations();
+      render3dSidebar();
+      schedule3dAutosave();
+    };
+
     function render3dAnnotations() {
       if (!threeCtx || !THREE_MOD) return;
       const { THREE } = THREE_MOD;
@@ -2462,7 +2806,9 @@
       labelsEl.innerHTML = '';
 
       ann3d.forEach((a, idx) => {
-        if (a.type === 'pin3d') {
+        if (a.type === 'sketch3d' && a.points?.length) {
+          add3dStrokeToGroup(a.points, a.color, a.thickness || 2, annGroup);
+        } else if (a.type === 'pin3d') {
           const geo = new THREE.SphereGeometry(0.08, 16, 16);
           const mat = new THREE.MeshBasicMaterial({ color: a.color || '#facc15' });
           const mesh = new THREE.Mesh(geo, mat);
@@ -2557,8 +2903,12 @@
       ann3d.forEach((a, idx) => {
         const card = document.createElement('div');
         card.className = 'ann-card' + (a.id === selected3dId ? ' selected' : '');
-        const title = a.type === 'measure3d' ? `Ukur Jarak #${idx + 1}` : `Pin 3D #${idx + 1}`;
-        card.innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="font-weight:600;display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:${a.color || '#facc15'};display:inline-block;"></span>${title}</span></div><div style="color:#94a3b8;">${a.text || (a.type === 'measure3d' ? 'Pengukuran 3D' : '(Tanpa catatan)')}</div>`;
+        const title = a.type === 'measure3d'
+          ? `Ukur Jarak #${idx + 1}`
+          : a.type === 'sketch3d'
+          ? `Sketsa Pen 3D #${idx + 1}`
+          : `Pin 3D #${idx + 1}`;
+        card.innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="font-weight:600;display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:${a.color || '#facc15'};display:inline-block;"></span>${title}</span></div><div style="color:#94a3b8;">${a.text || (a.type === 'measure3d' ? 'Pengukuran 3D' : a.type === 'sketch3d' ? `${a.points?.length || 0} titik pressure` : '(Tanpa catatan)')}</div>`;
         card.onclick = () => {
           selected3dId = a.id;
           if (a.camPos && a.camTarget && threeCtx) {
@@ -2826,18 +3176,72 @@
       document.getElementById('loading3dOverlay').style.display = 'none';
 
       const raycaster = new THREE.Raycaster();
-      threeCtx = { scene, camera, renderer, controls, modelGroup, annGroup, raycaster, animId: 0 };
+      const draft3dGroup = new THREE.Group();
+      scene.add(draft3dGroup);
+      threeCtx = { scene, camera, renderer, controls, modelGroup, annGroup, draft3dGroup, raycaster, animId: 0 };
 
       let draggingPinId = null;
+      let sketching3d = false;
+      let sketch3dPts = [];
+      let sketchPlane = new THREE.Plane();
+
       const getMouseNdc = (ev) => {
         const r = renderer.domElement.getBoundingClientRect();
         return new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
       };
 
+      const sample3dPoint = (ev, fallbackPlane) => {
+        raycaster.setFromCamera(getMouseNdc(ev), camera);
+        const hits = raycaster.intersectObjects(modelGroup.children, true);
+        const isPen = ev.pointerType === 'pen';
+        const rawP = typeof ev.pressure === 'number' ? ev.pressure : 0.5;
+        const p = isPen ? Math.max(0.1, Math.min(1, rawP > 0 ? rawP : 0.5)) : 0.5;
+
+        if (hits.length) {
+          const hitPt = hits[0].point.clone();
+          // Nudge slightly toward camera so stroke sits cleanly on top of surfaces
+          const toCam = camera.position.clone().sub(hitPt).normalize().multiplyScalar(0.014);
+          hitPt.add(toCam);
+          return { x: hitPt.x, y: hitPt.y, z: hitPt.z, p, vec: hitPt };
+        }
+        if (fallbackPlane) {
+          const out = new THREE.Vector3();
+          if (raycaster.ray.intersectPlane(fallbackPlane, out)) {
+            return { x: out.x, y: out.y, z: out.z, p, vec: out };
+          }
+        }
+        return null;
+      };
+
+      renderer.domElement.addEventListener('touchstart', (ev) => {
+        if (tool3d !== 'orbit') ev.preventDefault();
+      }, { passive: false });
+      renderer.domElement.addEventListener('touchmove', (ev) => {
+        if (tool3d !== 'orbit') ev.preventDefault();
+      }, { passive: false });
+
       renderer.domElement.onpointerdown = (ev) => {
+        if (ev.pointerType === 'pen') autoEnablePalmReject();
         if (tool3d === 'orbit') return;
+        if (window.__palmReject && ev.pointerType === 'touch') return;
+        ev.preventDefault();
+
         const ndc = getMouseNdc(ev);
         raycaster.setFromCamera(ndc, camera);
+
+        if (tool3d === 'sketch3d') {
+          const camNormal = new THREE.Vector3();
+          camera.getWorldDirection(camNormal).negate();
+          sketchPlane.setFromNormalAndCoplanarPoint(camNormal, controls.target);
+          const first = sample3dPoint(ev, sketchPlane);
+          if (first) {
+            sketchPlane.setFromNormalAndCoplanarPoint(camNormal, first.vec);
+            sketching3d = true;
+            sketch3dPts = [{ x: first.x, y: first.y, z: first.z, p: first.p }];
+            renderer.domElement.setPointerCapture(ev.pointerId);
+          }
+          return;
+        }
 
         if (tool3d === 'move3d') {
           const pinHits = raycaster.intersectObjects(annGroup.children, false);
@@ -2898,6 +3302,24 @@
       };
 
       renderer.domElement.onpointermove = (ev) => {
+        if (sketching3d && tool3d === 'sketch3d') {
+          ev.preventDefault();
+          const events = typeof ev.getCoalescedEvents === 'function' ? ev.getCoalescedEvents() : [ev];
+          const list = events && events.length ? events : [ev];
+          for (const cev of list) {
+            const pt = sample3dPoint(cev, sketchPlane);
+            if (pt) {
+              const last = sketch3dPts[sketch3dPts.length - 1];
+              if (!last || Math.hypot(pt.x - last.x, pt.y - last.y, pt.z - last.z) > 0.008) {
+                sketch3dPts.push({ x: pt.x, y: pt.y, z: pt.z, p: pt.p });
+              }
+            }
+          }
+          while (draft3dGroup.children.length) draft3dGroup.remove(draft3dGroup.children[0]);
+          const thick = parseFloat(document.getElementById('stroke3dSelect').value) || 2;
+          add3dStrokeToGroup(sketch3dPts, color3d, thick, draft3dGroup);
+          return;
+        }
         if (!draggingPinId || tool3d !== 'move3d') return;
         raycaster.setFromCamera(getMouseNdc(ev), camera);
         const hits = raycaster.intersectObjects(modelGroup.children, true);
@@ -2908,12 +3330,39 @@
         }
       };
 
-      renderer.domElement.onpointerup = () => {
+      const finish3dStroke = () => {
+        if (sketching3d) {
+          sketching3d = false;
+          while (draft3dGroup.children.length) draft3dGroup.remove(draft3dGroup.children[0]);
+          if (sketch3dPts.length >= 2) {
+            const id = 'sk3d_' + Date.now();
+            const thick = parseFloat(document.getElementById('stroke3dSelect').value) || 2;
+            selected3dId = id;
+            ann3d.push({
+              id,
+              type: 'sketch3d',
+              color: color3d,
+              thickness: thick,
+              camPos: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+              camTarget: { x: controls.target.x, y: controls.target.y, z: controls.target.z },
+              points: sketch3dPts,
+              text: '',
+              createdAt: new Date().toISOString()
+            });
+            render3dAnnotations();
+            render3dSidebar();
+            schedule3dAutosave();
+          }
+          sketch3dPts = [];
+        }
         if (draggingPinId) {
           draggingPinId = null;
           schedule3dAutosave();
         }
       };
+
+      renderer.domElement.onpointerup = finish3dStroke;
+      renderer.domElement.onpointercancel = finish3dStroke;
 
       const animate = () => {
         if (!threeCtx) return;

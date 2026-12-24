@@ -2,7 +2,7 @@
   "fileName": "baralekgadang.skp",
   "fileSha": "2e06b8c8f78c28297bfa31f1cff670eaadd0c0f7",
   "status": "sudah_anotate",
-  "updatedAt": "2026-12-24T10:06:52.121Z",
+  "updatedAt": "2026-12-24T10:06:56.337Z",
   "updatedBy": "Andi",
   "annotations": [
     {
@@ -2703,6 +2703,28 @@
       ],
       "text": "",
       "createdAt": "2026-12-24T10:02:21.488Z"
+    },
+    {
+      "id": "pin3d_1798106814327",
+      "type": "pin3d",
+      "color": "#facc15",
+      "pos": {
+        "x": 0.8054591010809262,
+        "y": 0.5956330424664472,
+        "z": -0.5537292064848122
+      },
+      "camPos": {
+        "x": 3.999999998288521,
+        "y": 3.0000000000000004,
+        "z": 5.000000001369185
+      },
+      "camTarget": {
+        "x": 0,
+        "y": 0.729205115807635,
+        "z": 0
+      },
+      "text": "",
+      "createdAt": "2026-12-24T10:06:54.327Z"
     }
   ]
 }

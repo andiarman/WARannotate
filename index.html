@@ -854,18 +854,53 @@
           if (!d || depth > 48) return null;
           const grp = new THREE.Group();
 
-          const faces = (d.faces || []).filter(f => !f.hidden && Array.isArray(f.outer) && f.outer.length >= 3);
+          const faces = (d.faces || []).filter(f => {
+            if (f.hidden) return false;
+            const outer = (f.loops && f.loops[0]) || f.outer;
+            return Array.isArray(outer) && outer.length >= 3;
+          });
           if (faces.length) {
             const positions = [];
             const colors = [];
             for (const f of faces) {
               const c = getColor(f.front, inheritColor);
-              const pts = f.outer;
-              const v0 = pts[0];
-              for (let i = 1; i + 1 < pts.length; i++) {
-                const v1 = pts[i], v2 = pts[i + 1];
-                positions.push(v0[0], v0[1], v0[2], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
-                colors.push(c[0], c[1], c[2], c[0], c[1], c[2], c[0], c[1], c[2]);
+              const pts = (f.loops && f.loops[0]) || f.outer;
+              if (pts.length <= 4) {
+                const v0 = pts[0];
+                for (let i = 1; i + 1 < pts.length; i++) {
+                  const v1 = pts[i], v2 = pts[i + 1];
+                  positions.push(v0[0], v0[1], v0[2], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
+                  colors.push(c[0], c[1], c[2], c[0], c[1], c[2], c[0], c[1], c[2]);
+                }
+              } else {
+                // Project 3D polygon onto dominant 2D plane and triangulate (supports concave & holes)
+                const nx = Math.abs((pts[1][1] - pts[0][1]) * (pts[2][2] - pts[0][2]) - (pts[1][2] - pts[0][2]) * (pts[2][1] - pts[0][1]));
+                const ny = Math.abs((pts[1][2] - pts[0][2]) * (pts[2][0] - pts[0][0]) - (pts[1][0] - pts[0][0]) * (pts[2][2] - pts[0][2]));
+                const nz = Math.abs((pts[1][0] - pts[0][0]) * (pts[2][1] - pts[0][1]) - (pts[1][1] - pts[0][1]) * (pts[2][0] - pts[0][0]));
+                const proj = (p) => {
+                  if (nx >= ny && nx >= nz) return new THREE.Vector2(p[1], p[2]);
+                  if (ny >= nx && ny >= nz) return new THREE.Vector2(p[0], p[2]);
+                  return new THREE.Vector2(p[0], p[1]);
+                };
+                const allPts = [...pts];
+                const contour = pts.map(proj);
+                const holes = [];
+                if (f.loops && f.loops.length > 1) {
+                  for (let hi = 1; hi < f.loops.length; hi++) {
+                    const hl = f.loops[hi];
+                    if (Array.isArray(hl) && hl.length >= 3) {
+                      holes.push(hl.map(proj));
+                      allPts.push(...hl);
+                    }
+                  }
+                }
+                const tris = THREE.ShapeUtils.triangulateShape(contour, holes);
+                for (const tri of tris) {
+                  const v0 = allPts[tri[0]], v1 = allPts[tri[1]], v2 = allPts[tri[2]];
+                  if (!v0 || !v1 || !v2) continue;
+                  positions.push(v0[0], v0[1], v0[2], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
+                  colors.push(c[0], c[1], c[2], c[0], c[1], c[2], c[0], c[1], c[2]);
+                }
               }
             }
             if (positions.length) {
@@ -1432,18 +1467,53 @@
           if (!d || depth > 48) return null;
           const grp = new THREE.Group();
 
-          const faces = (d.faces || []).filter(f => !f.hidden && Array.isArray(f.outer) && f.outer.length >= 3);
+          const faces = (d.faces || []).filter(f => {
+            if (f.hidden) return false;
+            const outer = (f.loops && f.loops[0]) || f.outer;
+            return Array.isArray(outer) && outer.length >= 3;
+          });
           if (faces.length) {
             const positions = [];
             const colors = [];
             for (const f of faces) {
               const c = getColor(f.front, inheritColor);
-              const pts = f.outer;
-              const v0 = pts[0];
-              for (let i = 1; i + 1 < pts.length; i++) {
-                const v1 = pts[i], v2 = pts[i + 1];
-                positions.push(v0[0], v0[1], v0[2], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
-                colors.push(c[0], c[1], c[2], c[0], c[1], c[2], c[0], c[1], c[2]);
+              const pts = (f.loops && f.loops[0]) || f.outer;
+              if (pts.length <= 4) {
+                const v0 = pts[0];
+                for (let i = 1; i + 1 < pts.length; i++) {
+                  const v1 = pts[i], v2 = pts[i + 1];
+                  positions.push(v0[0], v0[1], v0[2], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
+                  colors.push(c[0], c[1], c[2], c[0], c[1], c[2], c[0], c[1], c[2]);
+                }
+              } else {
+                // Project 3D polygon onto dominant 2D plane and triangulate (supports concave & holes)
+                const nx = Math.abs((pts[1][1] - pts[0][1]) * (pts[2][2] - pts[0][2]) - (pts[1][2] - pts[0][2]) * (pts[2][1] - pts[0][1]));
+                const ny = Math.abs((pts[1][2] - pts[0][2]) * (pts[2][0] - pts[0][0]) - (pts[1][0] - pts[0][0]) * (pts[2][2] - pts[0][2]));
+                const nz = Math.abs((pts[1][0] - pts[0][0]) * (pts[2][1] - pts[0][1]) - (pts[1][1] - pts[0][1]) * (pts[2][0] - pts[0][0]));
+                const proj = (p) => {
+                  if (nx >= ny && nx >= nz) return new THREE.Vector2(p[1], p[2]);
+                  if (ny >= nx && ny >= nz) return new THREE.Vector2(p[0], p[2]);
+                  return new THREE.Vector2(p[0], p[1]);
+                };
+                const allPts = [...pts];
+                const contour = pts.map(proj);
+                const holes = [];
+                if (f.loops && f.loops.length > 1) {
+                  for (let hi = 1; hi < f.loops.length; hi++) {
+                    const hl = f.loops[hi];
+                    if (Array.isArray(hl) && hl.length >= 3) {
+                      holes.push(hl.map(proj));
+                      allPts.push(...hl);
+                    }
+                  }
+                }
+                const tris = THREE.ShapeUtils.triangulateShape(contour, holes);
+                for (const tri of tris) {
+                  const v0 = allPts[tri[0]], v1 = allPts[tri[1]], v2 = allPts[tri[2]];
+                  if (!v0 || !v1 || !v2) continue;
+                  positions.push(v0[0], v0[1], v0[2], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
+                  colors.push(c[0], c[1], c[2], c[0], c[1], c[2], c[0], c[1], c[2]);
+                }
               }
             }
             if (positions.length) {
@@ -2607,18 +2677,53 @@
           if (!d || depth > 48) return null;
           const grp = new THREE.Group();
 
-          const faces = (d.faces || []).filter(f => !f.hidden && Array.isArray(f.outer) && f.outer.length >= 3);
+          const faces = (d.faces || []).filter(f => {
+            if (f.hidden) return false;
+            const outer = (f.loops && f.loops[0]) || f.outer;
+            return Array.isArray(outer) && outer.length >= 3;
+          });
           if (faces.length) {
             const positions = [];
             const colors = [];
             for (const f of faces) {
               const c = getColor(f.front, inheritColor);
-              const pts = f.outer;
-              const v0 = pts[0];
-              for (let i = 1; i + 1 < pts.length; i++) {
-                const v1 = pts[i], v2 = pts[i + 1];
-                positions.push(v0[0], v0[1], v0[2], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
-                colors.push(c[0], c[1], c[2], c[0], c[1], c[2], c[0], c[1], c[2]);
+              const pts = (f.loops && f.loops[0]) || f.outer;
+              if (pts.length <= 4) {
+                const v0 = pts[0];
+                for (let i = 1; i + 1 < pts.length; i++) {
+                  const v1 = pts[i], v2 = pts[i + 1];
+                  positions.push(v0[0], v0[1], v0[2], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
+                  colors.push(c[0], c[1], c[2], c[0], c[1], c[2], c[0], c[1], c[2]);
+                }
+              } else {
+                // Project 3D polygon onto dominant 2D plane and triangulate (supports concave & holes)
+                const nx = Math.abs((pts[1][1] - pts[0][1]) * (pts[2][2] - pts[0][2]) - (pts[1][2] - pts[0][2]) * (pts[2][1] - pts[0][1]));
+                const ny = Math.abs((pts[1][2] - pts[0][2]) * (pts[2][0] - pts[0][0]) - (pts[1][0] - pts[0][0]) * (pts[2][2] - pts[0][2]));
+                const nz = Math.abs((pts[1][0] - pts[0][0]) * (pts[2][1] - pts[0][1]) - (pts[1][1] - pts[0][1]) * (pts[2][0] - pts[0][0]));
+                const proj = (p) => {
+                  if (nx >= ny && nx >= nz) return new THREE.Vector2(p[1], p[2]);
+                  if (ny >= nx && ny >= nz) return new THREE.Vector2(p[0], p[2]);
+                  return new THREE.Vector2(p[0], p[1]);
+                };
+                const allPts = [...pts];
+                const contour = pts.map(proj);
+                const holes = [];
+                if (f.loops && f.loops.length > 1) {
+                  for (let hi = 1; hi < f.loops.length; hi++) {
+                    const hl = f.loops[hi];
+                    if (Array.isArray(hl) && hl.length >= 3) {
+                      holes.push(hl.map(proj));
+                      allPts.push(...hl);
+                    }
+                  }
+                }
+                const tris = THREE.ShapeUtils.triangulateShape(contour, holes);
+                for (const tri of tris) {
+                  const v0 = allPts[tri[0]], v1 = allPts[tri[1]], v2 = allPts[tri[2]];
+                  if (!v0 || !v1 || !v2) continue;
+                  positions.push(v0[0], v0[1], v0[2], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
+                  colors.push(c[0], c[1], c[2], c[0], c[1], c[2], c[0], c[1], c[2]);
+                }
               }
             }
             if (positions.length) {

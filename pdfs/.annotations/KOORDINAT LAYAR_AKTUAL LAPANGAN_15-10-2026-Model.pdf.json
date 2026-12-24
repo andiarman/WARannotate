@@ -2,7 +2,7 @@
   "fileName": "KOORDINAT LAYAR_AKTUAL LAPANGAN_15-10-2026-Model.pdf",
   "fileSha": "d3f7316cc6bcb3469207ff8541a794df36b53297",
   "status": "sudah_anotate",
-  "updatedAt": "2026-12-24T09:04:19.360Z",
+  "updatedAt": "2026-12-24T09:05:12.624Z",
   "updatedBy": "Andi",
   "annotations": [
     {
@@ -591,6 +591,90 @@
       "author": "Andi",
       "createdAt": "2026-12-24T09:04:17.155Z",
       "updatedAt": "2026-12-24T09:04:17.155Z"
+    },
+    {
+      "id": "ann_1798103104355",
+      "page": 1,
+      "type": "note",
+      "color": "#facc15",
+      "x": 0.3380575510781621,
+      "y": 0.06597630831496641,
+      "width": 0.03,
+      "height": 0.03,
+      "text": "",
+      "author": "Andi",
+      "createdAt": "2026-12-24T09:05:04.355Z",
+      "updatedAt": "2026-12-24T09:05:04.355Z"
+    },
+    {
+      "id": "ann_1798103105910",
+      "page": 1,
+      "type": "note",
+      "color": "#facc15",
+      "x": 0.36001582564763956,
+      "y": 0.07612652142041877,
+      "width": 0.03,
+      "height": 0.03,
+      "text": "",
+      "author": "Andi",
+      "createdAt": "2026-12-24T09:05:05.910Z",
+      "updatedAt": "2026-12-24T09:05:05.910Z"
+    },
+    {
+      "id": "ann_1798103106639",
+      "page": 1,
+      "type": "note",
+      "color": "#facc15",
+      "x": 0.47740832258573335,
+      "y": 0.0898591240947733,
+      "width": 0.03,
+      "height": 0.03,
+      "text": "",
+      "author": "Andi",
+      "createdAt": "2026-12-24T09:05:06.639Z",
+      "updatedAt": "2026-12-24T09:05:06.639Z"
+    },
+    {
+      "id": "ann_1798103107872",
+      "page": 1,
+      "type": "note",
+      "color": "#facc15",
+      "x": 0.6817894579962144,
+      "y": 0.16688123778271935,
+      "width": 0.03,
+      "height": 0.03,
+      "text": "",
+      "author": "Andi",
+      "createdAt": "2026-12-24T09:05:07.872Z",
+      "updatedAt": "2026-12-24T09:05:07.872Z"
+    },
+    {
+      "id": "ann_1798103108818",
+      "page": 1,
+      "type": "note",
+      "color": "#facc15",
+      "x": 0.6218263748422654,
+      "y": 0.23912679446434193,
+      "width": 0.03,
+      "height": 0.03,
+      "text": "",
+      "author": "Andi",
+      "createdAt": "2026-12-24T09:05:08.818Z",
+      "updatedAt": "2026-12-24T09:05:08.818Z"
+    },
+    {
+      "id": "ann_1798103110420",
+      "page": 1,
+      "type": "stamp",
+      "color": "#facc15",
+      "x": 0.4546054722294388,
+      "y": 0.057617310492758186,
+      "width": 0.18,
+      "height": 0.04,
+      "stampLabel": "APPROVED",
+      "author": "Andi",
+      "createdAt": "2026-12-24T09:05:10.420Z",
+      "updatedAt": "2026-12-24T09:05:10.420Z"
     }
   ]
 }

@@ -53,12 +53,12 @@
     .color-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
     .color-dot.active { border-color: #fff; transform: scale(1.2); }
     .workspace { display: flex; flex: 1; min-height: 0; }
-    .pages-area { flex: 1; overflow-y: auto; padding: 20px; background: #020617; }
-    .page-wrap { position: relative; margin: 0 auto 20px; background: #fff; box-shadow: 0 20px 45px rgba(0,0,0,.6); border-radius: 2px; overflow: hidden; }
-    .page-wrap svg { position: absolute; inset: 0; z-index: 10; touch-action: none; }
+    .pages-area { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 20px; background: #020617; }
+    .page-wrap { position: relative; margin: 0 auto 20px; background: #fff; box-shadow: 0 20px 45px rgba(0,0,0,.6); border-radius: 2px; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    .page-wrap svg { position: absolute; inset: 0; z-index: 10; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
     .sidebar { width: 300px; background: #0f172a; border-left: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; }
     .sidebar-head { padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
-    .sidebar-list { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .sidebar-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
     .ann-card { background: rgba(30,41,59,.55); border: 1px solid var(--border); border-radius: 10px; padding: 10px; cursor: pointer; font-size: 12px; }
     .ann-card.selected { border-color: var(--accent-h); background: rgba(79,70,229,.18); }
     .editor-box { padding: 12px; border-bottom: 1px solid var(--border); background: rgba(79,70,229,.1); display: flex; flex-direction: column; gap: 8px; }
@@ -159,6 +159,7 @@
           <option value="4">4px</option>
           <option value="6">6px</option>
         </select>
+        <button id="palmBtn" class="tool-btn" onclick="togglePalmReject()" title="Abaikan sentuhan jari agar telapak tangan aman saat memakai Apple Pencil / Stylus">Palm Reject: OFF</button>
         <button class="tool-btn" onclick="undo()">Undo</button>
         <button class="tool-btn" onclick="redo()">Redo</button>
         <button class="tool-btn" onclick="changeZoom(-0.15)">-</button>
@@ -490,6 +491,27 @@
       loadDocs();
     };
 
+    window.togglePalmReject = () => {
+      window.__palmReject = !window.__palmReject;
+      const btn = document.getElementById('palmBtn');
+      btn.textContent = window.__palmReject ? 'Palm Reject: ON' : 'Palm Reject: OFF';
+      btn.classList.toggle('active', window.__palmReject);
+    };
+
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo(); else undo();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
+        e.preventDefault();
+        deleteSelected();
+      }
+    });
+
     window.changeZoom = async (delta) => {
       scale = Math.max(0.6, Math.min(2.5, +(scale + delta).toFixed(2)));
       document.getElementById('zoomLabel').textContent = Math.round(scale * 100) + '%';
@@ -575,12 +597,29 @@
       let drawing = false, start = null, cur = null, penPts = [];
       const norm = (e) => {
         const r = svg.getBoundingClientRect();
-        return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) };
+        const isStylus = e.pointerType === 'pen';
+        const rawP = typeof e.pressure === 'number' ? e.pressure : 0.5;
+        const p = isStylus ? Math.max(0.1, Math.min(1, rawP > 0 ? rawP : 0.5)) : undefined;
+        return {
+          x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
+          y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)),
+          ...(p !== undefined ? { p } : {})
+        };
       };
 
+      // Prevent Safari/iPadOS touch scroll while drawing with pen/mouse/finger on canvas
+      svg.addEventListener('touchstart', (e) => {
+        if (activeTool !== 'select') e.preventDefault();
+      }, { passive: false });
+      svg.addEventListener('touchmove', (e) => {
+        if (activeTool !== 'select') e.preventDefault();
+      }, { passive: false });
+
       svg.onpointerdown = (e) => {
-        if (e.button !== 0) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (window.__palmReject && e.pointerType === 'touch') return;
         if (activeTool === 'select') { if (e.target === svg) { selectedId = null; renderOverlays(); renderSidebar(); } return; }
+        e.preventDefault();
         const pt = norm(e), now = new Date().toISOString();
 
         if (activeTool === 'note') {
@@ -641,9 +680,20 @@
 
       svg.onpointermove = (e) => {
         if (!drawing) return;
-        cur = norm(e);
-        if (activeTool === 'pen') penPts.push(cur);
+        e.preventDefault();
+        const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
+        const list = events && events.length ? events : [e];
+        for (const ev of list) {
+          cur = norm(ev);
+          if (activeTool === 'pen') penPts.push(cur);
+        }
         updateDraft();
+      };
+
+      svg.onpointercancel = () => {
+        drawing = false;
+        const draftG = svg.querySelector('g[data-draft="1"]');
+        if (draftG) draftG.remove();
       };
 
       svg.onpointerup = () => {
@@ -799,7 +849,19 @@
         return `<line x1="${px}" y1="${py}" x2="${ex}" y2="${ey}" stroke="${a.color}" stroke-width="${sw}"/><polygon points="${ex},${ey} ${ex-hl*Math.cos(ang-Math.PI/6)},${ey-hl*Math.sin(ang-Math.PI/6)} ${ex-hl*Math.cos(ang+Math.PI/6)},${ey-hl*Math.sin(ang+Math.PI/6)}" fill="${a.color}"/>`;
       }
       if (a.type === 'pen' && a.points?.length) {
-        return `<path d="${a.points.map((pt, i) => `${i===0?'M':'L'} ${pt.x*w} ${pt.y*h}`).join(' ')}" fill="none" stroke="${a.color}" stroke-width="${Math.max(sw, 2)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+        const baseW = Math.max(sw, 1.5);
+        const hasPressure = a.points.some(pt => typeof pt.p === 'number');
+        if (hasPressure && a.points.length >= 2) {
+          let segs = '';
+          for (let i = 1; i < a.points.length; i++) {
+            const p0 = a.points[i - 1], p1 = a.points[i];
+            const pr = ((p0.p ?? 0.5) + (p1.p ?? 0.5)) * 0.5;
+            const segW = Math.max(0.8, baseW * (0.35 + pr * 1.35));
+            segs += `<line x1="${(p0.x*w).toFixed(2)}" y1="${(p0.y*h).toFixed(2)}" x2="${(p1.x*w).toFixed(2)}" y2="${(p1.y*h).toFixed(2)}" stroke="${a.color}" stroke-width="${segW.toFixed(2)}" stroke-linecap="round"/>`;
+          }
+          return segs;
+        }
+        return `<path d="${a.points.map((pt, i) => `${i===0?'M':'L'} ${pt.x*w} ${pt.y*h}`).join(' ')}" fill="none" stroke="${a.color}" stroke-width="${baseW}" stroke-linecap="round" stroke-linejoin="round"/>`;
       }
       if (a.type === 'text') {
         const fs = (a.fontSize || 14) * scale;

@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 pub struct Point {
     pub x: f64,
     pub y: f64,
+    pub p: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -201,17 +202,37 @@ pub fn export_annotated_pdf(
                 "pen" => {
                     if let Some(pts) = &ann.points {
                         if pts.len() >= 2 {
-                            let _ = write!(ops, "q {r:.3} {g:.3} {b:.3} RG {sw:.2} w 1 J 1 j ");
-                            for (i, p) in pts.iter().enumerate() {
-                                let px = p.x * pw;
-                                let py = ph - p.y * ph;
-                                if i == 0 {
-                                    let _ = write!(ops, "{px:.2} {py:.2} m ");
-                                } else {
-                                    let _ = write!(ops, "{px:.2} {py:.2} l ");
+                            let has_pressure = pts.iter().any(|pt| pt.p.is_some());
+                            if has_pressure {
+                                let _ = write!(ops, "q {r:.3} {g:.3} {b:.3} RG 1 J 1 j ");
+                                for i in 1..pts.len() {
+                                    let p0 = &pts[i - 1];
+                                    let p1 = &pts[i];
+                                    let pr = ((p0.p.unwrap_or(0.5) + p1.p.unwrap_or(0.5)) * 0.5).clamp(0.1, 1.0);
+                                    let seg_w = sw * (0.35 + pr * 1.35);
+                                    let _ = write!(
+                                        ops,
+                                        "{seg_w:.2} w {:.2} {:.2} m {:.2} {:.2} l S ",
+                                        p0.x * pw,
+                                        ph - p0.y * ph,
+                                        p1.x * pw,
+                                        ph - p1.y * ph
+                                    );
                                 }
+                                ops.push_str("Q\n");
+                            } else {
+                                let _ = write!(ops, "q {r:.3} {g:.3} {b:.3} RG {sw:.2} w 1 J 1 j ");
+                                for (i, p) in pts.iter().enumerate() {
+                                    let px = p.x * pw;
+                                    let py = ph - p.y * ph;
+                                    if i == 0 {
+                                        let _ = write!(ops, "{px:.2} {py:.2} m ");
+                                    } else {
+                                        let _ = write!(ops, "{px:.2} {py:.2} l ");
+                                    }
+                                }
+                                ops.push_str("S Q\n");
                             }
-                            ops.push_str("S Q\n");
                         }
                     }
                 }
